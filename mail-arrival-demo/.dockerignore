@@ -1,0 +1,14 @@
+.env*
+.git
+.gitignore
+.dockerignore
+.idea
+.venv
+**/__pycache__
+**/*.pyc
+Dockerfile
+compose.yaml
+README.md
+test_*.py
+created-projects.json
+.created-projects-*.tmp

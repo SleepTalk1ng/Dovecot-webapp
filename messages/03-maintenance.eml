@@ -1,0 +1,10 @@
+From: operations@example.test
+To: demo@example.test
+Date: Fri, 04 Dec 2026 12:00:00 +0300
+Message-ID: <maintenance-03@example.test>
+Subject: Maintenance window
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 7bit
+
+The worker uses a semaphore to limit concurrent imports. The operations team will review the logs after the maintenance window.

@@ -1,0 +1,10 @@
+From: warehouse@example.test
+To: demo@example.test
+Date: Fri, 04 Dec 2026 10:00:00 +0300
+Message-ID: <inventory-01@example.test>
+Subject: Inventory report
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+В третьей коробке лежит сапфир из новой партии. Пожалуйста, отметьте его в журнале приёмки и передайте коробку в отдел контроля качества.

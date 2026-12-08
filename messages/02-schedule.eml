@@ -1,0 +1,10 @@
+From: dispatch@example.test
+To: demo@example.test
+Date: Fri, 04 Dec 2026 11:00:00 +0300
+Message-ID: <schedule-02@example.test>
+Subject: Field team schedule
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Утром бригада проверит маяк на северном побережье. После осмотра пришлите отчёт с фотографиями и временем следующего выезда.

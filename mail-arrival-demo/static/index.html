@@ -1,0 +1,515 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Входящие письма</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: "Segoe UI", system-ui, sans-serif;
+      background: #111316;
+      color: #f0f2f5;
+      --muted: #a5adba;
+      --border: #2b3038;
+      --blue: #a9c8fa;
+      --green: #86cfac;
+      --red: #e9a9a4;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { max-width: 1280px; margin: 0 auto; padding: 3.6rem 2rem 4rem; }
+    .heading { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+    h1 { margin: 0; font-size: clamp(2rem, 4vw, 3.5rem); line-height: 1.1; letter-spacing: -.045em; }
+    .mailbox { margin: .55rem 0 0; color: var(--muted); font-size: .95rem; overflow-wrap: anywhere; }
+    .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; }
+    .connection { display: inline-flex; align-items: center; gap: .55rem; color: var(--muted); font-size: .875rem; white-space: nowrap; }
+    .connection::before { content: ""; width: .45rem; height: .45rem; border-radius: 50%; background: currentColor; flex: 0 0 auto; }
+    .connection[data-state="watching"] { color: var(--green); }
+    .connection[data-state="offline"] { color: var(--red); }
+    .connection-error { color: var(--red); margin: 1rem 0 0; font-size: .9rem; }
+    .connection-error:empty { display: none; }
+    .notice { margin: 1rem 0 0; color: var(--muted); font-size: .9rem; }
+    .notice:empty { display: none; }
+    .notice.error { color: var(--red); }
+    .board { margin-top: 2.15rem; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .9rem; }
+    .lane { min-width: 0; min-height: 25rem; background: #181b20; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+    .lane[data-state="pending"] { --accent: var(--blue); }
+    .lane[data-state="processed"] { --accent: var(--green); }
+    .lane[data-state="failed"] { --accent: var(--red); }
+    .lane-header { display: flex; align-items: center; justify-content: space-between; padding: 1.05rem 1.1rem; gap: .65rem; border-bottom: 1px solid var(--border); }
+    .lane-header h2 { margin: 0; font-size: 1rem; font-weight: 650; line-height: 1.35; }
+    .count { color: var(--accent); background: #22262d; min-width: 1.75rem; padding: .2rem .35rem; border-radius: 5px; text-align: center; font-size: .875rem; font-variant-numeric: tabular-nums; }
+    .empty { color: var(--muted); margin: 0; padding: 1.25rem 1.1rem; line-height: 1.55; font-size: .9rem; }
+    .list { display: grid; align-content: start; gap: .65rem; padding: .75rem; }
+    .list:empty { display: none; }
+    [hidden] { display: none !important; }
+    article { border: 1px solid #333a45; border-left: 2px solid var(--accent); background: #1f232a; border-radius: 8px; padding: .85rem .85rem .75rem; min-width: 0; }
+    article h3 { font-size: .98rem; line-height: 1.4; margin: 0 0 .4rem; overflow-wrap: anywhere; }
+    .sender, .meta { color: var(--muted); font-size: .8rem; overflow-wrap: anywhere; }
+    .preview { margin: .75rem 0 0; color: #d0d7e2; font-size: .9rem; line-height: 1.55; overflow-wrap: anywhere; }
+    .match { margin: .75rem 0 0; padding: .65rem .7rem; background: #191d22; border-radius: 6px; font-size: .85rem; line-height: 1.5; }
+    .match strong { display: block; color: var(--accent); }
+    .match p { margin: 0; color: var(--muted); }
+    .match strong + p { margin-top: .25rem; }
+    .match ul { padding-left: 1.1rem; margin: .45rem 0 0; }
+    .card-actions { display: flex; flex-wrap: wrap; gap: .45rem; margin-top: .75rem; }
+    .card-actions button { min-height: 2.3rem; padding: .4rem .55rem; font-size: .85rem; }
+    .retry-symbol { display: inline-block; margin-right: .4rem; font-size: 1rem; line-height: 1; }
+    .meta { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .35rem .8rem; border-top: 1px solid var(--border); margin-top: .75rem; padding-top: .6rem; }
+    article.fresh { animation: arrived .6s ease-out; }
+    button, input, select, textarea { font: inherit; }
+    button { min-height: 2.55rem; padding: .55rem .85rem; border: 1px solid #3b4451; border-radius: 7px; background: #222731; color: #f0f2f5; font-weight: 650; cursor: pointer; }
+    button.primary { background: var(--blue); color: #13233b; border-color: var(--blue); }
+    button:hover:not(:disabled) { filter: brightness(1.15); }
+    button:disabled { opacity: .55; cursor: default; }
+    :focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
+    dialog { width: min(35rem, calc(100% - 2rem)); max-height: calc(100dvh - 2rem); padding: 1.35rem; border: 1px solid #3b4451; border-radius: 12px; background: #191d22; color: inherit; overflow: auto; }
+    dialog::backdrop { background: #080b10b8; }
+    dialog h2 { margin: 0 0 .35rem; font-size: 1.35rem; }
+    dialog form { display: grid; gap: .85rem; }
+    dialog p { margin: 0; }
+    .field { display: grid; gap: .35rem; min-width: 0; color: var(--muted); font-size: .875rem; }
+    input, select, textarea { width: 100%; min-height: 2.55rem; padding: .6rem .65rem; border: 1px solid #3b4451; border-radius: 7px; color: #f0f2f5; background: #111316; }
+    textarea { resize: vertical; min-height: 7rem; }
+    .split { display: grid; grid-template-columns: 1fr 1fr; gap: .7rem; min-width: 0; }
+    .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .55rem; }
+    @keyframes arrived { from { opacity: .45; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+    @media (prefers-reduced-motion: reduce) { article.fresh { animation: none; } }
+    @media (max-width: 790px) {
+      main { padding: 2.2rem 1.05rem 3rem; }
+      .heading { align-items: flex-start; flex-direction: column; gap: .8rem; }
+      .board { grid-template-columns: 1fr; margin-top: 1.5rem; }
+      .lane { min-height: 9rem; }
+    }
+    @media (max-width: 440px) { .split { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <main>
+    <header class="heading">
+      <div>
+        <h1>Входящие письма</h1>
+        <p class="mailbox" id="mailbox">Dovecot · INBOX</p>
+      </div>
+      <div class="toolbar">
+        <span class="connection" id="connection" role="status">Подключение к Dovecot</span>
+        <button id="open-draft" type="button" disabled>Создать письмо</button>
+      </div>
+    </header>
+    <p class="connection-error" id="connection-error" role="status"></p>
+    <p class="notice" id="delivery-note" role="status"></p>
+    <p class="notice" id="review-note" role="status"></p>
+    <div class="board">
+      <section class="lane" data-state="pending" aria-labelledby="pending-title">
+        <header class="lane-header"><h2 id="pending-title">В обработке</h2><span class="count" aria-label="Количество писем">0</span></header>
+        <p class="empty">Новые письма появятся здесь автоматически.</p>
+        <div class="list" aria-live="polite" aria-relevant="additions"></div>
+      </section>
+      <section class="lane" data-state="processed" aria-labelledby="processed-title">
+        <header class="lane-header"><h2 id="processed-title">Разобрано</h2><span class="count" aria-label="Количество писем">0</span></header>
+        <p class="empty">Пока нет писем с определённым контекстом.</p>
+        <div class="list"></div>
+      </section>
+      <section class="lane" data-state="failed" aria-labelledby="failed-title">
+        <header class="lane-header"><h2 id="failed-title">Не удалось разобрать</h2><span class="count" aria-label="Количество писем">0</span></header>
+        <p class="empty">Сложные случаи и ошибки обработки появятся здесь.</p>
+        <div class="list"></div>
+      </section>
+    </div>
+  </main>
+  <dialog id="draft" aria-labelledby="draft-title">
+    <form id="draft-form">
+      <div>
+        <h2 id="draft-title">Тестовое письмо</h2>
+        <p class="mailbox" id="draft-mailbox">Письмо попадёт в INBOX демостенда и пройдёт обычную обработку.</p>
+      </div>
+      <div class="split">
+        <label class="field">От кого <input type="email" name="sender" value="maria@smartchoice.example" required maxlength="320" autocomplete="off" autofocus></label>
+        <label class="field">Имя отправителя <input name="sender_name" maxlength="120" autocomplete="off"></label>
+      </div>
+      <label class="field">Кому <input type="email" name="recipient" value="demo@example.test" required maxlength="320" autocomplete="off"></label>
+      <label class="field">Тема <input name="subject" required maxlength="240" autocomplete="off"></label>
+      <label class="field">Текст письма <textarea name="body" required maxlength="30000" placeholder="Например, «По договору ДГ-2026-001 готовы к приёмке»."></textarea></label>
+      <label class="field">Message-ID исходного письма, если это ответ <input name="in_reply_to" maxlength="320" placeholder="&lt;идентификатор@example.test&gt;" autocomplete="off"></label>
+      <p class="notice error" id="draft-error" role="alert"></p>
+      <div class="actions">
+        <button id="cancel-draft" type="button">Отмена</button>
+        <button class="primary" id="save-draft" type="submit">Добавить в INBOX</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="review" aria-labelledby="review-title">
+    <form id="review-form">
+      <div>
+        <h2 id="review-title">Выбрать проект</h2>
+        <p class="mailbox" id="review-subject"></p>
+      </div>
+      <label class="field">Название, номер проекта или договора <input id="project-filter" type="search" autocomplete="off" autofocus></label>
+      <label class="field">Проекты в справочнике
+        <select id="project-options" size="6" required></select>
+      </label>
+      <p class="notice" id="project-note" role="status"></p>
+      <p class="notice error" id="review-error" role="alert"></p>
+      <div class="actions">
+        <button id="cancel-review" type="button">Отмена</button>
+        <button class="primary" id="assign-project" type="submit" disabled>Привязать проект</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="new-project" aria-labelledby="new-project-title">
+    <form id="new-project-form">
+      <div>
+        <h2 id="new-project-title">Создать проект из письма</h2>
+        <p class="mailbox" id="project-source"></p>
+      </div>
+      <label class="field">Название проекта <input name="title" required maxlength="200" autofocus></label>
+      <label class="field">Клиент <select name="client_id" id="new-project-client"></select></label>
+      <label class="field" id="new-client-field">Имя клиента или название компании
+        <input name="client_name" maxlength="200">
+        <span id="new-client-contact"></span>
+      </label>
+      <label class="field">Номер договора, если уже есть <input name="contract" maxlength="128"></label>
+      <p class="notice error" id="new-project-error" role="alert"></p>
+      <div class="actions">
+        <button id="cancel-new-project" type="button">Отмена</button>
+        <button class="primary" id="save-new-project" type="submit" disabled>Создать и привязать</button>
+      </div>
+    </form>
+  </dialog>
+  <script>
+    const connection = document.getElementById('connection');
+    const connectionError = document.getElementById('connection-error');
+    const mailbox = document.getElementById('mailbox');
+    const draftMailbox = document.getElementById('draft-mailbox');
+    const openDraft = document.getElementById('open-draft');
+    const draft = document.getElementById('draft');
+    const draftForm = document.getElementById('draft-form');
+    const saveDraft = document.getElementById('save-draft');
+    const draftError = document.getElementById('draft-error');
+    const reviewDialog = document.getElementById('review');
+    const reviewForm = document.getElementById('review-form');
+    const reviewNote = document.getElementById('review-note');
+    const reviewError = document.getElementById('review-error');
+    const projectFilter = document.getElementById('project-filter');
+    const projectOptions = document.getElementById('project-options');
+    const projectNote = document.getElementById('project-note');
+    const assignProject = document.getElementById('assign-project');
+    const cancelReview = document.getElementById('cancel-review');
+    const projectDialog = document.getElementById('new-project');
+    const projectForm = document.getElementById('new-project-form');
+    const projectClient = document.getElementById('new-project-client');
+    const projectError = document.getElementById('new-project-error');
+    const saveProject = document.getElementById('save-new-project');
+    const cancelProject = document.getElementById('cancel-new-project');
+    const lanes = [...document.querySelectorAll('.lane')];
+    const connectionLabels = {
+      connecting: 'Подключение к Dovecot',
+      watching: 'Ожидаем новые письма',
+      offline: 'Связь с Dovecot прервана',
+    };
+    const formatter = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'short', timeStyle: 'medium' });
+    const stream = new EventSource('/api/events');
+    let mailboxName = 'INBOX';
+    let activeReview = null;
+    let assigning = false;
+    let creation = null;
+    let creating = false;
+
+    function text(node, value) {
+      if (node.textContent !== value) node.textContent = value;
+    }
+
+    function element(tag, value, className = '') {
+      const node = document.createElement(tag);
+      node.className = className;
+      node.textContent = value;
+      return node;
+    }
+
+    async function requestJson(url, body) {
+      const response = await fetch(url, body === undefined ? { cache: 'no-store' } : {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(typeof result.detail === 'string' ? result.detail : 'Проверь введённые данные.');
+      return result;
+    }
+
+    function messageAction(message, action) {
+      return `/api/messages/${message.uidvalidity}/${message.uid}/${action}`;
+    }
+
+    function projectLabel(project, showCode = false) {
+      return [project.title, project.contract, showCode || !project.contract ? project.code : null].filter(Boolean).join(' · ');
+    }
+
+    function reviewFeedback(message, error = false) {
+      reviewNote.classList.toggle('error', error);
+      text(reviewNote, message);
+    }
+
+    async function retryMessage(message, button) {
+      button.disabled = true;
+      reviewFeedback('Повторяем разбор письма…');
+      try {
+        const result = await requestJson(messageAction(message, 'review'), {});
+        if (result.status === 'pending') reviewFeedback('');
+        else reviewFeedback(result.project ? `Найден проект «${result.project.title}».` : result.reason);
+      } catch (error) {
+        reviewFeedback(error.message, true);
+      } finally {
+        button.disabled = false;
+      }
+    }
+
+    function renderProjects() {
+      if (!activeReview) return;
+      const query = projectFilter.value.trim().toLocaleLowerCase('ru');
+      const oldValue = projectOptions.value;
+      const matching = activeReview.projects.filter(project =>
+        projectLabel(project, true).toLocaleLowerCase('ru').includes(query),
+      );
+      const candidates = new Set(activeReview.message.candidates.map(project => project.code));
+      const groups = [
+        ['Найденные кандидаты', matching.filter(project => candidates.has(project.code))],
+        ['Другие проекты', matching.filter(project => !candidates.has(project.code))],
+      ];
+      projectOptions.replaceChildren();
+      for (const [label, projects] of groups) {
+        if (!projects.length) continue;
+        const group = document.createElement('optgroup');
+        group.label = candidates.size ? label : 'Справочник';
+        for (const project of projects) group.append(new Option(projectLabel(project, true), project.code));
+        projectOptions.append(group);
+      }
+      projectOptions.value = matching.some(project => project.code === oldValue) ? oldValue : '';
+      if (query && matching.length === 1) projectOptions.value = matching[0].code;
+      text(projectNote, matching.length ? '' : 'Подходящих проектов нет.');
+      assignProject.disabled = assigning || !projectOptions.value;
+    }
+
+    async function pickProject(message) {
+      const context = { message, projects: [] };
+      activeReview = context;
+      text(document.getElementById('review-subject'), message.subject);
+      text(reviewError, '');
+      text(projectNote, 'Загрузка справочника…');
+      projectFilter.value = '';
+      projectOptions.replaceChildren();
+      assignProject.disabled = true;
+      reviewDialog.showModal();
+      try {
+        context.projects = await requestJson('/api/projects');
+        if (activeReview === context && reviewDialog.open) renderProjects();
+      } catch (error) {
+        if (activeReview === context && reviewDialog.open) {
+          text(projectNote, '');
+          text(reviewError, error.message);
+        }
+      }
+    }
+
+    function updateProjectForm() {
+      const newClient = !projectClient.value;
+      const name = projectForm.elements.namedItem('client_name');
+      document.getElementById('new-client-field').hidden = !newClient;
+      name.required = newClient;
+      name.disabled = creating || !newClient;
+      projectClient.disabled = creating || !creation?.ready;
+      projectForm.elements.namedItem('title').disabled = creating;
+      projectForm.elements.namedItem('contract').disabled = creating;
+      saveProject.disabled = creating || !creation?.ready;
+    }
+
+    async function openNewProject(message) {
+      const context = { message, ready: false };
+      creation = context;
+      projectForm.reset();
+      projectForm.elements.namedItem('title').value = message.subject === 'Без темы' ? '' : message.subject.slice(0, 200);
+      const senderName = message.sender.includes('<') ? message.sender.split('<')[0].trim() : '';
+      projectForm.elements.namedItem('client_name').value = senderName.slice(0, 200);
+      text(document.getElementById('project-source'), message.subject);
+      text(document.getElementById('new-client-contact'), `Отправитель письма · ${message.sender}`);
+      text(projectError, '');
+      projectClient.replaceChildren(new Option('Загрузка клиентов…', ''));
+      updateProjectForm();
+      projectDialog.showModal();
+      try {
+        const clients = await requestJson('/api/clients');
+        if (creation !== context || !projectDialog.open) return;
+        projectClient.replaceChildren(new Option('Новый клиент', ''), ...clients.map(client => new Option(client.name, client.id)));
+        const clientIds = [...new Set(message.candidates.map(project => project.client))];
+        const match = clientIds.length === 1 && clients.some(client => client.id === clientIds[0]);
+        projectClient.value = match ? clientIds[0] : '';
+        context.ready = true;
+        updateProjectForm();
+      } catch (error) {
+        if (creation === context && projectDialog.open) text(projectError, error.message);
+      }
+    }
+
+    function card(message, key, signature) {
+      const article = element('article', '', 'fresh');
+      article.dataset.key = key;
+      article.dataset.signature = signature;
+      article.append(element('h3', message.subject), element('div', message.sender, 'sender'));
+      if (message.recipient) article.append(element('div', `Кому · ${message.recipient}`, 'sender'));
+      if (message.preview) article.append(element('p', message.preview, 'preview'));
+      if (message.reason) {
+        const block = element('div', '', 'match');
+        if (message.project) block.append(element('strong', projectLabel(message.project)));
+        block.append(element('p', message.reason));
+        if (message.candidates.length) {
+          const candidates = element('ul', '');
+          for (const candidate of message.candidates) candidates.append(element('li', projectLabel(candidate)));
+          block.append(candidates);
+        }
+        article.append(block);
+      }
+      const meta = element('div', '', 'meta');
+      if (message.received_at) {
+        const received = new Date(message.received_at * 1000);
+        const time = element('time', formatter.format(received));
+        time.dateTime = received.toISOString();
+        meta.append(time);
+      }
+      const uid = element('span', `UID ${message.uid}`);
+      if (message.message_id) uid.title = message.message_id;
+      meta.append(uid);
+      article.append(meta);
+      if (message.status === 'failed') {
+        const actions = element('div', '', 'card-actions');
+        const retry = element('button', 'Повторить');
+        const symbol = element('span', '↻', 'retry-symbol');
+        symbol.setAttribute('aria-hidden', 'true');
+        retry.prepend(symbol);
+        retry.type = 'button';
+        retry.addEventListener('click', () => retryMessage(message, retry));
+        const manual = element('button', 'Выбрать проект');
+        manual.type = 'button';
+        manual.addEventListener('click', () => pickProject(message));
+        const create = element('button', 'Создать проект');
+        create.type = 'button';
+        create.addEventListener('click', () => openNewProject(message));
+        actions.append(retry, manual, create);
+        article.append(actions);
+      }
+      return article;
+    }
+
+    function renderLane(lane, messages) {
+      const list = lane.querySelector('.list');
+      const previous = new Map([...list.children].map(card => [card.dataset.key, card]));
+      const cards = messages.map(message => {
+        const key = `${message.uidvalidity}:${message.uid}`;
+        const signature = JSON.stringify(message);
+        const existing = previous.get(key);
+        return existing?.dataset.signature === signature ? existing : card(message, key, signature);
+      });
+      if (cards.length !== list.children.length || cards.some((item, index) => item !== list.children[index])) {
+        list.replaceChildren(...cards);
+      }
+      lane.querySelector('.empty').hidden = Boolean(cards.length);
+      text(lane.querySelector('.count'), `${cards.length}`);
+    }
+
+    stream.onmessage = event => {
+      const data = JSON.parse(event.data);
+      connection.dataset.state = data.connection;
+      text(connection, connectionLabels[data.connection]);
+      text(connectionError, data.error);
+      text(mailbox, `${data.user} · ${data.mailbox}`);
+      mailboxName = data.mailbox;
+      text(draftMailbox, `Письмо попадёт в ${mailboxName} демостенда и пройдёт обычную обработку.`);
+      text(saveDraft, `Добавить в ${mailboxName}`);
+      openDraft.disabled = !(data.demo_delivery && data.connection === 'watching');
+      for (const lane of lanes) renderLane(lane, data.messages.filter(message => message.status === lane.dataset.state));
+    };
+
+    stream.onerror = () => {
+      connection.dataset.state = 'offline';
+      text(connection, 'Переподключение к приложению');
+      openDraft.disabled = true;
+    };
+
+    openDraft.addEventListener('click', () => {
+      text(draftError, '');
+      draft.showModal();
+    });
+    document.getElementById('cancel-draft').addEventListener('click', () => draft.close());
+    cancelReview.addEventListener('click', () => reviewDialog.close());
+    reviewDialog.addEventListener('cancel', event => { if (assigning) event.preventDefault(); });
+    reviewDialog.addEventListener('close', () => { activeReview = null; });
+    projectFilter.addEventListener('input', renderProjects);
+    projectOptions.addEventListener('change', () => { assignProject.disabled = assigning || !projectOptions.value; });
+    reviewForm.addEventListener('submit', async event => {
+      event.preventDefault();
+      if (!activeReview || assigning || !projectOptions.value) return;
+      assigning = true;
+      assignProject.disabled = true;
+      cancelReview.disabled = true;
+      projectFilter.disabled = true;
+      projectOptions.disabled = true;
+      text(reviewError, '');
+      try {
+        const result = await requestJson(messageAction(activeReview.message, 'review'), { project_code: projectOptions.value });
+        reviewFeedback(`Письмо привязано к проекту «${result.project.title}».`);
+        reviewDialog.close();
+      } catch (error) {
+        text(reviewError, error.message);
+      } finally {
+        assigning = false;
+        cancelReview.disabled = false;
+        projectFilter.disabled = false;
+        projectOptions.disabled = false;
+        assignProject.disabled = !projectOptions.value;
+      }
+    });
+    cancelProject.addEventListener('click', () => projectDialog.close());
+    projectDialog.addEventListener('cancel', event => { if (creating) event.preventDefault(); });
+    projectDialog.addEventListener('close', () => { creation = null; });
+    projectClient.addEventListener('change', updateProjectForm);
+    projectForm.addEventListener('submit', async event => {
+      event.preventDefault();
+      if (!creation?.ready || creating) return;
+      const fields = Object.fromEntries(new FormData(projectForm));
+      creating = true;
+      cancelProject.disabled = true;
+      updateProjectForm();
+      text(projectError, '');
+      try {
+        const result = await requestJson(messageAction(creation.message, 'project'), {
+          ...fields, client_id: fields.client_id || null,
+        });
+        reviewFeedback(`Создан проект «${result.project.title}» · ${result.project.code}`);
+        projectDialog.close();
+      } catch (error) {
+        text(projectError, error.message);
+      } finally {
+        creating = false;
+        cancelProject.disabled = false;
+        updateProjectForm();
+      }
+    });
+    draftForm.addEventListener('submit', async event => {
+      event.preventDefault();
+      if (saveDraft.disabled) return;
+      saveDraft.disabled = true;
+      text(draftError, '');
+      try {
+        const result = await requestJson('/api/demo/messages', Object.fromEntries(new FormData(draftForm)));
+        draftForm.elements.namedItem('subject').value = '';
+        draftForm.elements.namedItem('body').value = '';
+        draftForm.elements.namedItem('in_reply_to').value = '';
+        text(document.getElementById('delivery-note'), `Письмо добавлено в ${mailboxName} · ${result.message_id}`);
+        draft.close();
+      } catch (error) {
+        text(draftError, error.message);
+      } finally {
+        saveDraft.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>

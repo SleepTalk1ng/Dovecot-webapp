@@ -1,0 +1,21 @@
+{
+  "clients": {
+    "smart-choice": {
+      "names": ["Smart Choice", "Смарт Чойс", "Мария Олеговна Соколова", "Соколова Мария Олеговна", "Мария Олеговна"],
+      "emails": ["maria@smartchoice.example"]
+    },
+    "north-line": {
+      "names": ["Северная линия", "Алексей Петрович Орлов", "Орлов Алексей Петрович"],
+      "emails": ["alexey@northline.example"]
+    }
+  },
+  "projects": [
+    {"code": "PRJ-00000001", "contract": "ДГ-2026-001", "title": "Личный кабинет", "client": "smart-choice"},
+    {"code": "PRJ-00000002", "contract": "ДГ-2026-002", "title": "Мобильное приложение", "client": "smart-choice"},
+    {"code": "PRJ-00000003", "contract": "ДГ-2026-003", "title": "Портал поставщиков", "client": "north-line"}
+  ],
+  "project_contexts": {
+    "PRJ-00000001": "На приёмке ждут выгрузку актов в личном кабинете.",
+    "PRJ-00000002": "На приёмке ждут проверку входа по SMS в мобильном приложении."
+  }
+}

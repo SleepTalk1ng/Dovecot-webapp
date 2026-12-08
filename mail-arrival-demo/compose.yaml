@@ -1,0 +1,20 @@
+name: mail-arrival-demo
+
+services:
+  mail-arrival-demo:
+    build: .
+    env_file:
+      - .env
+      - path: .env.docker
+        required: false
+    environment:
+      APP_HOST: 0.0.0.0
+      APP_PORT: "8001"
+      PROJECTS_STATE_PATH: /data/created-projects.json
+    ports:
+      - "127.0.0.1:${MAIL_ARRIVAL_PORT:-8001}:8001"
+    volumes:
+      - projects:/data
+
+volumes:
+  projects:

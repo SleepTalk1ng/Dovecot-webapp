@@ -1,0 +1,21 @@
+name: flatcurve-demo
+
+services:
+  dovecot:
+    image: ${DOVECOT_IMAGE:-dovecot/dovecot:2.4.5}
+    environment:
+      DOVEADM_PASSWORD: "${DOVEADM_PASSWORD:?Set DOVEADM_PASSWORD in the .env file next to compose.yaml}"
+    ports:
+      - "${DOVEADM_BIND_ADDRESS:-127.0.0.1}:${DOVEADM_PORT:-18080}:8080"
+    volumes:
+      - ./fts.conf:/etc/dovecot/conf.d/fts.conf:ro
+      - ./doveadm-http.conf:/etc/dovecot/conf.d/99-doveadm-http.conf:ro
+      - mail:/srv/vmail
+    healthcheck:
+      test: ["CMD", "doveadm", "service", "status"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  mail:
