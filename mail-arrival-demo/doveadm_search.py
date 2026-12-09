@@ -63,7 +63,7 @@ def build_search_query(
     if len(conditions) == 1:
         return [*mailbox_query, *conditions[0]]
 
-    # Группируем условия OR, чтобы ящик и адресные фильтры действовали на каждую ветвь.
+    # Группируем условия OR, чтобы ограничения по ящику, адресам и флагам действовали на каждую ветвь.
     query = [*mailbox_query, "(", *conditions[0]]
     for condition in conditions[1:]:
         query.extend(("OR", *condition))
@@ -75,6 +75,11 @@ def _matching_uids(client: Doveadm, mailbox_query: list[str], filters: SearchReq
     for header, value in (("FROM", filters.sender), ("TO", filters.recipient)):
         if term := (value or "").strip():
             scope.extend((header, term))
+    for flag in dict.fromkeys(filters.flags or []):
+        if flag.startswith("\\"):
+            scope.append(flag[1:].upper())
+        else:
+            scope.extend(("KEYWORD", flag))
 
     query = build_search_query(
         scope, uid=filters.uid, message_id=filters.message_id, keywords=filters.keywords,

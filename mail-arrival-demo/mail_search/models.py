@@ -4,6 +4,8 @@ from pydantic import BaseModel, BeforeValidator, Field
 
 from settings import DEFAULT_MAILBOX
 
+from .flags import SearchFlag
+
 
 def _reject_boolean(value: object) -> object:
     if isinstance(value, bool):
@@ -20,6 +22,11 @@ class SearchRequest(BaseModel):
     keywords: str | None = None
     sender: str | None = Field(default=None, description="Адрес, домен или имя отправителя из заголовка From.")
     recipient: str | None = Field(default=None, description="Адрес, домен или имя получателя из заголовка To.")
+    flags: list[SearchFlag] | None = Field(
+        default=None,
+        description=r"Все перечисленные флаги письма, например \Seen и $Label1.",
+        examples=[[r"\Seen"]],
+    )
     mailbox: str = Field(default=DEFAULT_MAILBOX, min_length=1)
     page: Annotated[int, Field(ge=1), _integer_input] = 1
     per_page: Annotated[int, Field(ge=1, le=100), _integer_input] = 20
