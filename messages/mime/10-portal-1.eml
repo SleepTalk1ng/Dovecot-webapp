@@ -1,0 +1,33 @@
+From: =?utf-8?b?0J7RgtC00LXQuyDQv9C+0YHRgtCw0LLQvtC6?= <support@example.test>
+To: =?utf-8?b?0JTQtdC80L4g0Y/RidC40Lo=?= <demo@example.test>
+Subject: =?utf-8?b?0J/QvtC00LrQu9GO0YfQtdC90LjQtSDQvtCx0L7RgNGD0LTQvtCy0LA=?=
+ =?utf-8?b?0L3QuNGP?=
+Date: Thu, 15 Jan 2026 09:10:00 +0000
+Message-ID: <portal-1@fixtures.example.test>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="mime-fixture-10-0"
+
+--mime-fixture-10-0
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+=D0=94=D0=BB=D1=8F =D0=BF=D1=80=D0=BE=D0=B5=D0=BA=D1=82=D0=B0 PRJ-00000003 =
+=D0=B7=D0=B0=D1=80=D0=B5=D0=B7=D0=B5=D1=80=D0=B2=D0=B8=D1=80=D0=BE=D0=B2=D0=
+=B0=D0=BD =D0=BA=D0=BE=D0=BD=D1=82=D1=80=D0=BE=D0=BB=D0=BB=D0=B5=D1=80 =D0=9A=
+=D0=9B-3.
+
+--mime-fixture-10-0
+Content-Type: application/vnd.openxmlformats-officedocument.wordprocessingml.document
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment;
+ filename*0*=utf-8''%D0%9F%D1%80%D0%BE%D1%82%D0%BE%D0%BA%D0%BE%D0%BB%20%D0%BF;
+ filename*1*=%D0%BE%D0%B4%D0%BA%D0%BB%D1%8E%D1%87%D0%B5%D0%BD%D0%B8%D1%8F%20;
+ filename*2*=%D0%BE%D0%B1%D0%BE%D1%80%D1%83%D0%B4%D0%BE%D0%B2%D0%B0%D0%BD;
+ filename*3*=%D0%B8%D1%8F%20%D0%B8%20%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80;
+ filename*4*=%D0%BA%D0%B8%20%D0%BA%D0%BE%D0%BC%D0%BF%D0%BB%D0%B5%D0%BA%D1%82;
+ filename*5*=%D0%B0%D1%86%D0%B8%D0%B8.docx
+MIME-Version: 1.0
+
+UEsDBA==
+
+--mime-fixture-10-0--

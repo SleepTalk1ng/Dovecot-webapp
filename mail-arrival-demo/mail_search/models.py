@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Annotated
 
 from pydantic import BaseModel, BeforeValidator, Field
@@ -19,7 +20,10 @@ _integer_input = BeforeValidator(_reject_boolean)
 class SearchRequest(BaseModel):
     uid: Annotated[int, Field(ge=1, le=2**32 - 1), _integer_input] | None = None
     message_id: str | None = None
-    keywords: str | None = None
+    keywords: str | None = Field(
+        default=None,
+        description="Каждое значимое слово ищется в теме или теле одного письма. Служебные слова пропускаются.",
+    )
     sender: str | None = Field(default=None, description="Адрес, домен или имя отправителя из заголовка From.")
     recipient: str | None = Field(default=None, description="Адрес, домен или имя получателя из заголовка To.")
     flags: list[SearchFlag] | None = Field(
@@ -39,12 +43,15 @@ class SearchItem(BaseModel):
     subject: str
     sender: str
     recipient: str
-    received_at: int | None
+    received_at: datetime | None = Field(description="Дата и время получения письма со смещением UTC из SEARCH_UTC_OFFSET.")
     flags: list[str]
     preview: str
     body: str
-    in_reply_to: str | None
-    references: list[str]
+    html_text: str = Field(description="Текст HTML-части письма без разметки. Пустая строка, если текста нет.")
+    in_reply_to: str | None # Первый ID из In-Reply-To, обычно ID письма, на которое ответили.
+    references: list[str] # ID из заголовка References этого письма в исходном порядке, без повторов.
+    cc: str = "" # Имена и адреса получателей копии из заголовка Cc.
+    attachments: list[str] = Field(default_factory=list)
 
 
 class SearchResponse(BaseModel):

@@ -1,0 +1,11 @@
+Date: Thu, 15 Jan 2026 09:15:00 +0000
+Message-ID: <cp1251-base64@fixtures.example.test>
+Content-Type: text/plain; charset="windows-1251"
+Content-Transfer-Encoding: base64
+MIME-Version: 1.0
+Subject: =?windows-1251?q?=D1=F7=B8=F2_=E7=E0_=EE=F2=E3=F0=F3=E7=EA=F3?=
+From: =?windows-1251?q?=C1=F3=F5=E3=E0=EB=F2=E5=F0=E8=FF?= <accounting@example.test>
+To: =?windows-1251?q?=C4=E5=EC=EE_=FF=F9=E8=EA?= <demo@example.test>
+Cc: =?windows-1251?q?=CE=F2=E4=E5=EB_=EF=F0=E8=B8=EC=EA=E8?= <receiving@example.test>
+
+0fe48iDv5fDl5ODtIOIg4fP14+Dr8uXw6P4uDQo=

@@ -1,0 +1,25 @@
+From: =?utf-8?b?0J7RgtC00LXQuyDQv9C+0YHRgtCw0LLQvtC6?= <office@example.test>
+To: =?utf-8?b?0JTQtdC80L4g0Y/RidC40Lo=?= <demo@example.test>
+Subject: =?utf-8?b?0K3QutGB0L/QvtGA0YIg0LLQtdC00L7QvNC+0YHRgtC4?=
+Date: Thu, 15 Jan 2026 09:22:00 +0000
+Message-ID: <filename-only@fixtures.example.test>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="mime-fixture-22-0"
+
+--mime-fixture-22-0
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: base64
+
+0JLQtdC00L7QvNC+0YHRgtGMINC00L7RgdGC0YPQv9C90LAg0LLQviDQstC70L7QttC10L3QuNC4
+Lg0K
+
+--mime-fixture-22-0
+Content-Transfer-Encoding: quoted-printable
+MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8";
+ name*=utf-8''%D0%B2%D1%8B%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B0.txt
+
+=D0=A1=D0=BE=D0=B4=D0=B5=D1=80=D0=B6=D0=B8=D0=BC=D0=BE=D0=B5 =D0=B2=D0=BB=D0=
+=BE=D0=B6=D0=B5=D0=BD=D0=B8=D1=8F: PRJ-99999999.
+
+--mime-fixture-22-0--

@@ -8,8 +8,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-RUN useradd --uid 10001 --user-group --no-create-home --no-log-init app \
-    && install -d -o app -g app /data
+RUN useradd --uid 10001 --user-group --no-create-home --no-log-init app
 
 COPY . .
 

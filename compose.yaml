@@ -10,6 +10,7 @@ services:
     volumes:
       - ./fts.conf:/etc/dovecot/conf.d/fts.conf:ro
       - ./doveadm-http.conf:/etc/dovecot/conf.d/99-doveadm-http.conf:ro
+      - ./messages:/fixtures:ro
       - mail:/srv/vmail
     healthcheck:
       test: ["CMD", "doveadm", "service", "status"]

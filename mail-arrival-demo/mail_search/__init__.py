@@ -1,3 +1,4 @@
+from .keywords import normalize_keywords
 from .models import SearchItem, SearchRequest, SearchResponse
 from .service import SearchMatches, SearchRepository, SearchService, SearchUnavailable
 
@@ -9,4 +10,5 @@ __all__ = [
     "SearchResponse",
     "SearchService",
     "SearchUnavailable",
+    "normalize_keywords",
 ]

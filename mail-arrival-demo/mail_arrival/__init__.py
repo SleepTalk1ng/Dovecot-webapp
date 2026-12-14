@@ -12,7 +12,7 @@ from .errors import (
     UnknownProject,
 )
 from .models import InboxSnapshot, IncomingMail, Message
-from .ports import DemoMailDelivery, MailboxReader, MatchResolver
+from .ports import DemoMailDelivery, MailboxReader, MatchResolver, ThreadRepository
 from .service import InboxService
 from .watcher import watch_inbox
 
@@ -34,6 +34,7 @@ __all__ = [
     "Message",
     "MessageNotFound",
     "MessageStateChanged",
+    "ThreadRepository",
     "UnknownProject",
     "watch_inbox",
 ]

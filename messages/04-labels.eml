@@ -1,0 +1,19 @@
+From: operations@example.test
+To: demo@example.test
+Date: Tue, 08 Dec 2026 12:00:00 +0300
+Message-ID: <labels-04@example.test>
+Subject: Order PO-2026-041: shipment confirmation
+X-Mozilla-Keys: $Label1 $Label3
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Здравствуйте!
+
+По заказу PO-2026-041 готовы к отгрузке 12 комплектов кабельных лотков.
+Планируем отправить их 10 декабря на ваш склад в Казани.
+Подтвердите, пожалуйста, что склад сможет принять груз с 10:00 до 14:00.
+Накладную пришлём после отгрузки.
+
+С уважением,
+Отдел логистики

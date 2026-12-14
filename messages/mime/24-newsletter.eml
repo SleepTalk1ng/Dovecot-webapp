@@ -1,0 +1,25 @@
+From: =?utf-8?b?0J7RgtC00LXQuyDQv9C+0YHRgtCw0LLQvtC6?= <office@example.test>
+To: =?utf-8?b?0JTQtdC80L4g0Y/RidC40Lo=?= <demo@example.test>
+Subject: =?utf-8?b?0JXQttC10L3QtdC00LXQu9GM0L3QsNGPINGA0LDRgdGB0YvQu9C60LA=?=
+Date: Thu, 15 Jan 2026 09:24:00 +0000
+Message-ID: <newsletter@fixtures.example.test>
+MIME-Version: 1.0
+List-Unsubscribe: <mailto:unsubscribe@example.test>
+Content-Type: multipart/alternative; boundary="mime-fixture-24-0"
+
+--mime-fixture-24-0
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+=D0=9D=D0=BE=D0=B2=D1=8B=D0=B5 =D1=81=D1=82=D0=B0=D1=82=D1=8C=D0=B8 =D0=B2 =
+=D0=B4=D0=B5=D0=BA=D0=B0=D0=B1=D1=80=D1=8C=D1=81=D0=BA=D0=BE=D0=BC =D0=B2=D1=
+=8B=D0=BF=D1=83=D1=81=D0=BA=D0=B5.
+
+--mime-fixture-24-0
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: base64
+MIME-Version: 1.0
+
+PGgxPtCU0LXQutCw0LHRgNGM0YHQutC40Lkg0LLRi9C/0YPRgdC6PC9oMT4NCg==
+
+--mime-fixture-24-0--

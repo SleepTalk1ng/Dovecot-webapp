@@ -194,7 +194,7 @@ async def review_message(uidvalidity: MailUid, uid: MailUid, review: Review, inb
     status_code=HTTPStatus.CREATED,
     responses={
         **_MESSAGE_ERRORS,
-        HTTPStatus.SERVICE_UNAVAILABLE: {"model": ErrorResponse, "description": "Не удалось сохранить проект и письмо"},
+        HTTPStatus.SERVICE_UNAVAILABLE: {"model": ErrorResponse, "description": "Не удалось создать проект"},
     },
 )
 async def create_project(uidvalidity: MailUid, uid: MailUid, draft: NewProject, inbox: InboxDep) -> Message:
@@ -207,7 +207,7 @@ async def create_project(uidvalidity: MailUid, uid: MailUid, draft: NewProject, 
         raise HTTPException(HTTPStatus.UNPROCESSABLE_ENTITY, str(error)) from error
     except (OSError, ValueError, KeyError, TypeError) as error:
         raise HTTPException(
-            HTTPStatus.SERVICE_UNAVAILABLE, "Не удалось сохранить проект и письмо в локальном файле.",
+            HTTPStatus.SERVICE_UNAVAILABLE, "Не удалось создать проект.",
         ) from error
 
 

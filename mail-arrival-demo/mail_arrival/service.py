@@ -17,13 +17,15 @@ from .errors import (
     UnknownProject,
 )
 from .models import InboxSnapshot, IncomingMail, Message
-from .ports import DemoMailDelivery, MatchResolver
+from .ports import DemoMailDelivery, MatchResolver, ThreadRepository
+from .threads import resolve_threads
 
 
 class InboxService:
     def __init__(
         self, *, user: str, mailbox: str, demo_delivery: bool, project_service: ProjectService,
         delivery: DemoMailDelivery, resolver: MatchResolver | None = None,
+        thread_repository: ThreadRepository | None = None,
     ) -> None:
         self._user = user
         self._mailbox = mailbox
@@ -31,6 +33,7 @@ class InboxService:
         self._project_service = project_service
         self._delivery = delivery
         self._resolver = resolver
+        self._thread_repository = thread_repository
         self._catalog, self._thread_projects = project_service.load_for_account(user)
         self._ai_queue: asyncio.Queue[IncomingMail] = asyncio.Queue()
         self._messages: dict[tuple[int, int], Message] = {}
@@ -75,6 +78,7 @@ class InboxService:
         resolved = replace(
             message, status="processed" if result.project else "failed",
             project=result.project, reason=result.reason, candidates=result.candidates,
+            matched_by=result.matched_by, confidence=result.confidence,
         )
         self._messages[key] = resolved
         return resolved
@@ -91,8 +95,9 @@ class InboxService:
         return pending
 
     async def match_arrivals(self, arrivals: Sequence[IncomingMail]) -> None:
+        resolved_arrivals = await asyncio.to_thread(resolve_threads, arrivals, self._thread_repository)
         async with self._changed:
-            for arrival in arrivals:
+            for arrival in resolved_arrivals:
                 message = arrival.message
                 self._received[(message.uidvalidity, message.uid)] = arrival
                 self._submit_match(arrival)
@@ -181,8 +186,9 @@ class InboxService:
                 "account": self._user, "mailbox": self._mailbox, "uidvalidity": uidvalidity, "uid": uid,
                 "message_id": message.message_id, "received_at": message.received_at,
                 "subject": message.subject, "sender": message.sender, "recipient": message.recipient,
-                "sender_address": arrival.matching.sender, "references": arrival.matching.references,
+                "sender_address": arrival.matching.sender, "references": message.references,
                 "body": arrival.matching.body, "raw_mime": arrival.raw_mime,
+                "cc": message.cc, "in_reply_to": message.in_reply_to, "attachments": message.attachments,
             }
             # Сохраняем проект и его источник вместе, а затем перемещаем карточку.
             project, self._catalog = self._project_service.create(

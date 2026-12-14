@@ -1,4 +1,4 @@
-"""Читает базовый каталог и атомарно добавляет проекты в локальный файл JSON."""
+"""Чтение базового справочника и работа с проектами демо."""
 
 import json
 import os
@@ -22,6 +22,24 @@ def load_catalog_file(path: Path) -> Catalog:
         clients=data["clients"], projects=tuple(Project(**row) for row in data["projects"]),
         project_contexts=contexts,
     )
+
+
+class SessionProjectRepository:
+    def __init__(self, catalog_path: Path) -> None:
+        self._catalog_path = catalog_path
+        self._records: tuple[ProjectRecord, ...] = ()
+        self._write_lock = Lock()
+
+    def read(self) -> ProjectCatalogData:
+        return ProjectCatalogData(load_catalog_file(self._catalog_path), self._records)
+
+    def append(
+        self, prepare: Callable[[ProjectCatalogData], tuple[ProjectRecord, Catalog]],
+    ) -> tuple[ProjectRecord, Catalog]:
+        with self._write_lock:
+            record, catalog = prepare(self.read())
+            self._records = (*self._records, record)
+        return record, catalog
 
 
 class JsonProjectRepository:

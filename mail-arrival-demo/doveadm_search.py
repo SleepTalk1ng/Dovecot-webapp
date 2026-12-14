@@ -1,13 +1,15 @@
 import http.client
-from html.parser import HTMLParser
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from doveadm import Doveadm, DoveadmError
-from mail_content import MESSAGE_ID, mime_text, normalize_message_id, parse_mime
-from mail_search import SearchItem, SearchMatches, SearchRequest, SearchUnavailable
+from doveadm import Doveadm, DoveadmError, fetch_mail_content
+from mail_content import normalize_message_id
+from mail_search import SearchItem, SearchMatches, SearchRequest, SearchUnavailable, normalize_keywords
+from settings import SEARCH_TIMEZONE
 
 
-_DOVEADM_FAILURES = (DoveadmError, OSError, http.client.HTTPException, ValueError, KeyError, TypeError)
+_DOVEADM_FAILURES = (DoveadmError, OSError, http.client.HTTPException, ValueError, KeyError, TypeError, OverflowError)
+_UNIX_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
 
 class DoveadmSearchRepository:
@@ -46,25 +48,44 @@ def _message_id_condition(message_id: str) -> list[str]:
     return ["HEADER", "Message-ID", message_id]
 
 
+def _keyword_conditions(terms: tuple[str, ...]) -> list[str]:
+    conditions: list[str] = []
+    for term in terms:
+        conditions.extend(("(", "SUBJECT", term, "OR", "BODY", term, ")"))
+    return conditions
+
+
 def build_search_query(
     mailbox_query: list[str], *, uid: int | None = None, message_id: str | None = None, keywords: str | None = None,
 ) -> list[str]:
-    conditions = []
+    query = _build_search_query(
+        mailbox_query, uid=uid, message_id=normalize_message_id(message_id or ""), terms=normalize_keywords(keywords),
+    )
+    return query if query is not None else [*mailbox_query, "NOT", "ALL"]
+
+
+def _build_search_query(
+    scope: list[str], *, uid: int | None, message_id: str, terms: tuple[str, ...] | None,
+) -> list[str] | None:
+    conditions: list[list[str]] = []
     if uid is not None:
         conditions.append(["UID", str(uid)])
-    normalized_id = normalize_message_id(message_id or "")
-    if normalized_id:
-        conditions.append(_message_id_condition(normalized_id))
-    for term in dict.fromkeys((keywords or "").split()):
-        conditions.extend((["SUBJECT", term], ["BODY", term]))
+    if message_id:
+        conditions.append(_message_id_condition(message_id))
+    if terms:
+        keyword_conditions = _keyword_conditions(terms)
+        # Соседние группы в Doveadm соединяются через AND. В общем OR это одна ветвь.
+        if conditions and len(terms) > 1:
+            keyword_conditions = ["(", *keyword_conditions, ")"]
+        conditions.append(keyword_conditions)
 
     if not conditions:
-        return [*mailbox_query, "ALL"]
+        return [*scope, "ALL"] if terms is None else None
     if len(conditions) == 1:
-        return [*mailbox_query, *conditions[0]]
+        return [*scope, *conditions[0]]
 
     # Группируем условия OR, чтобы ограничения по ящику, адресам и флагам действовали на каждую ветвь.
-    query = [*mailbox_query, "(", *conditions[0]]
+    query = [*scope, "(", *conditions[0]]
     for condition in conditions[1:]:
         query.extend(("OR", *condition))
     return [*query, ")"]
@@ -81,11 +102,12 @@ def _matching_uids(client: Doveadm, mailbox_query: list[str], filters: SearchReq
         else:
             scope.extend(("KEYWORD", flag))
 
-    query = build_search_query(
-        scope, uid=filters.uid, message_id=filters.message_id, keywords=filters.keywords,
-    )
-    matching_uids = client.search_uids(query)
+    terms = normalize_keywords(filters.keywords)
     message_id = normalize_message_id(filters.message_id or "")
+    query = _build_search_query(scope, uid=filters.uid, message_id=message_id, terms=terms)
+    if query is None:
+        return set()
+    matching_uids = client.search_uids(query)
     if not message_id or not matching_uids:
         return matching_uids
 
@@ -97,78 +119,43 @@ def _matching_uids(client: Doveadm, mailbox_query: list[str], filters: SearchReq
         int(row["uid"]) for row in header_matches
         if normalize_message_id(row.get("hdr.message-id") or "") == message_id
     }
-    if filters.uid is None and not (filters.keywords or "").strip():
+    if filters.uid is None and not terms:
         return matching_uids & exact_id_uids
 
     partial_id_uids = (matching_uids & {int(row["uid"]) for row in header_matches}) - exact_id_uids
     if filters.uid is not None:
         partial_id_uids.discard(filters.uid)
-    if not partial_id_uids or not (filters.keywords or "").strip():
+    if not partial_id_uids or not terms:
         return matching_uids - partial_id_uids
 
-    # При частичном совпадении идентификатора письмо всё ещё может удовлетворять условию поиска по ключевому слову в исходном выражении OR.
-    keyword_query = build_search_query(scope, keywords=filters.keywords)
+    # Письмо с частичным совпадением ID может подходить по всем ключевым словам.
+    keyword_query = [*scope, *_keyword_conditions(terms)]
     partial_id_uids -= client.search_uids(keyword_query)
     return matching_uids - partial_id_uids
 
 
-class _HTMLTextParser(HTMLParser):
-    hidden_tags = {"head", "script", "style", "template"}
-    line_breaks = {"address", "blockquote", "br", "div", "h1", "h2", "h3", "h4", "h5", "h6", "li", "p", "tr"}
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.hidden_elements: list[str] = []
-        self.text_chunks: list[str] = []
-
-    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        if tag in self.hidden_tags:
-            self.hidden_elements.append(tag)
-            return
-        if tag in self.line_breaks and not self.hidden_elements:
-            self.text_chunks.append("\n")
-
-    def handle_endtag(self, tag: str) -> None:
-        if self.hidden_elements and tag == self.hidden_elements[-1]:
-            self.hidden_elements.pop()
-            return
-        if tag in self.line_breaks and not self.hidden_elements:
-            self.text_chunks.append("\n")
-
-    def handle_data(self, data: str) -> None:
-        if not self.hidden_elements:
-            self.text_chunks.append(data.replace("\r", " ").replace("\n", " "))
-
-    def text(self) -> str:
-        lines = (" ".join(line.split()) for line in "".join(self.text_chunks).splitlines())
-        return "\n".join(filter(None, lines))
-
-
 def search_item(row: dict[str, Any], mailbox: str) -> SearchItem:
-    message = parse_mime(row.get("text") or "")
-    body_part = message.get_body(preferencelist=("plain", "html"))
-    body = mime_text(body_part)
-    if body_part is not None and body_part.get_content_subtype() == "html":
-        parser = _HTMLTextParser()
-        parser.feed(body)
-        parser.close()
-        body = parser.text()
+    content = fetch_mail_content(row)
+    received_timestamp = row.get("date.received.unixtime")
+    received_at = None
+    if received_timestamp not in (None, ""):
+        received_at_utc = _UNIX_EPOCH + timedelta(seconds=int(received_timestamp))
+        received_at = received_at_utc.astimezone(SEARCH_TIMEZONE)
 
-    reply_to = MESSAGE_ID.search(str(message.get("In-Reply-To", "")))
-    references = MESSAGE_ID.findall(" ".join(map(str, message.get_all("References", []))))
-    message_id = normalize_message_id(row.get("hdr.message-id") or "")
-    received_at = row.get("date.received.unixtime")
     return SearchItem(
         uid=int(row["uid"]),
-        message_id=f"<{message_id}>" if message_id else "",
+        message_id=content.message_id,
         mailbox=mailbox,
-        subject=(row.get("hdr.subject.utf8") or "").strip(),
-        sender=(row.get("hdr.from.utf8") or "").strip(),
-        recipient=(row.get("hdr.to.utf8") or "").strip(),
-        received_at=int(received_at) if received_at not in (None, "") else None,
+        subject=content.subject,
+        sender=content.sender,
+        recipient=content.recipient,
+        cc=content.cc,
+        received_at=received_at,
         flags=(row.get("flags") or "").split(),
         preview=(row.get("body.preview") or "").strip(),
-        body=body.strip(),
-        in_reply_to=reply_to.group() if reply_to else None,
-        references=list(dict.fromkeys(references)),
+        body=content.body,
+        html_text=content.html_text,
+        in_reply_to=content.in_reply_to,
+        references=content.references,
+        attachments=content.attachments,
     )

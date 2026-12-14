@@ -1,7 +1,3 @@
-/.env
-/.env.docker
-!/.env.example
 /created-projects.json
 /.created-projects-*.tmp
 /README.md
-test_*.py

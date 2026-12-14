@@ -1,5 +1,5 @@
 from dataclasses import dataclass, field
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 
 
 class ClientDetails(TypedDict):
@@ -36,6 +36,9 @@ class ProjectSource(TypedDict):
     references: tuple[str, ...] | list[str]
     body: str
     raw_mime: str
+    cc: NotRequired[str]
+    in_reply_to: NotRequired[str | None]
+    attachments: NotRequired[list[str]]
 
 
 @dataclass(frozen=True)

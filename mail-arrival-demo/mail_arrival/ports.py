@@ -1,7 +1,8 @@
+from abc import ABC, abstractmethod
 from email.message import EmailMessage
 from typing import Protocol
 
-from matching import MailForMatching, Match
+from matching import MailForMatching, Match, ThreadMail
 from projects import Project
 
 from .models import IncomingMail
@@ -17,6 +18,12 @@ class MailboxReader(Protocol):
 
 class DemoMailDelivery(Protocol):
     def save_message(self, mailbox: str, message: EmailMessage) -> None: ...
+
+
+class ThreadRepository(ABC):
+    @abstractmethod
+    def find_thread_messages(self, message_ids: tuple[str, ...]) -> dict[str, ThreadMail]:
+        """Ищет точные Message-ID в текущем ящике. При сбое возбуждает MailboxReadError."""
 
 
 class MatchResolver(Protocol):

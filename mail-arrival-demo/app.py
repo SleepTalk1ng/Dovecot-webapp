@@ -12,14 +12,13 @@ from doveadm import Doveadm
 from doveadm_search import DoveadmSearchRepository
 from mail_arrival import ArrivalError, InboxService, watch_inbox
 from mail_search import SearchService
-from project_store import JsonProjectRepository
+from project_store import SessionProjectRepository
 from projects import ProjectService
 from search_api import router as search_router
 from settings import environment_value
 
 
 CATALOG_PATH = Path(__file__).with_name("demo_catalog.json")
-STATE_PATH = Path(environment_value("PROJECTS_STATE_PATH") or Path(__file__).with_name("created-projects.json"))
 
 
 @asynccontextmanager
@@ -28,10 +27,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     ai_matcher = GigaChatMatcher.from_environment()
     tasks: list[asyncio.Task[None]] = []
     try:
-        project_service = ProjectService(JsonProjectRepository(CATALOG_PATH, STATE_PATH))
+        project_service = ProjectService(SessionProjectRepository(CATALOG_PATH))
         inbox = InboxService(
             user=client.user, mailbox=client.mailbox, demo_delivery=client.demo_delivery,
             project_service=project_service, delivery=client, resolver=ai_matcher,
+            thread_repository=client,
         )
         app.state.inbox = inbox
         app.state.project_service = project_service

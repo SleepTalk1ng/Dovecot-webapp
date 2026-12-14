@@ -3,11 +3,12 @@
 import re
 import unicodedata
 from dataclasses import dataclass
+from enum import StrEnum
 
 from projects import Catalog, Project, normalize_identifier
 
 
-IDENTIFIER = re.compile(r"(?<![\w-])(?:PRJ-[0-9]{8}|ДГ-[0-9]{4}-[0-9]{3})(?![\w-])")
+IDENTIFIER = r"(?:PRJ-[0-9]{8}|ДГ-[0-9]{4}-[0-9]{3})"
 QUOTE_SEPARATOR = re.compile(r"^[- ]*(?:original message|исходное сообщение|пересылаемое сообщение)[- :]*$", re.IGNORECASE)
 
 
@@ -16,7 +17,22 @@ class MailForMatching:
     subject: str
     body: str
     sender: str = ""
-    references: tuple[str, ...] = ()
+    references: tuple[str, ...] = () # ID из References и In-Reply-To. При разборе цепочки сюда добавляются ссылки из найденных предков.
+    attachments: tuple[str, ...] = ()
+    history: tuple["ThreadMail", ...] = ()
+
+
+@dataclass(frozen=True)
+class ThreadMail:
+    message_id: str
+    mail: MailForMatching
+
+
+class MatchSource(StrEnum):
+    RULES = "rules"
+    THREAD = "thread"
+    LLM = "llm"
+    MANUAL = "manual"
 
 
 @dataclass(frozen=True)
@@ -25,6 +41,25 @@ class Match:
     reason: str
     project: Project | None = None
     candidates: tuple[Project, ...] = ()
+    model_confidence: float | None = None
+
+    @property
+    def matched_by(self) -> MatchSource:
+        if self.rule == "thread":
+            return MatchSource.THREAD
+        if self.rule == "gigachat" or self.rule.startswith("ai_"):
+            return MatchSource.LLM
+        if self.rule in {"manual", "created"}:
+            return MatchSource.MANUAL
+        return MatchSource.RULES
+
+    @property
+    def confidence(self) -> float | None:
+        if self.project is None:
+            return None
+        if self.matched_by == MatchSource.LLM:
+            return 0.75 if self.model_confidence is None else self.model_confidence
+        return {"single_project": 0.7, "thread": 0.9, "title": 0.95, "attachment_title": 0.95}.get(self.rule, 1.0)
 
 
 def normalized_words(value: str) -> str:
@@ -44,7 +79,45 @@ def fresh_body(body: str) -> str:
     return "\n".join(unquoted_lines)
 
 
+def _identifiers_in(text: str, known: dict[str, Project], *, filename: bool = False) -> set[str]:
+    # В имени файла дефисы и подчёркивания часто отделяют номер от названия документа.
+    boundary = r"\w" if filename else r"\w-"
+    normalized = normalize_identifier(text.replace("_", " ") if filename else text)
+    identifiers = set(re.findall(rf"(?<![{boundary}]){IDENTIFIER}(?![{boundary}])", normalized))
+    for identifier in known:
+        prefix = r"(?:ДОГОВОР(?:А|У|ОМ|Е)?|КОНТРАКТ(?:А|У|ОМ|Е)?)\s*[№#]?\s*" if identifier.isdecimal() else ""
+        if re.search(rf"(?<![{boundary}]){prefix}{re.escape(identifier)}(?![{boundary}])", normalized):
+            identifiers.add(identifier)
+    return identifiers
+
+
 def match_project(mail: MailForMatching, catalog: Catalog, threads: dict[str, Project]) -> Match:
+    thread_projects = {reference: threads[reference] for reference in mail.references if reference in threads}
+    historical_candidates: set[Project] = set()
+    for parent in mail.history:
+        known_project = threads.get(parent.message_id)
+        if known_project is not None:
+            thread_projects[parent.message_id] = known_project
+            continue
+        result = _match_project(parent.mail, catalog, {})
+        if result.rule == "single_project" and result.project is not None:
+            historical_candidates.add(result.project)
+        elif result.project is not None:
+            thread_projects[parent.message_id] = result.project
+        else:
+            historical_candidates.update(result.candidates)
+
+    result = _match_project(mail, catalog, thread_projects)
+    if result.rule == "unknown_client" and mail.history and catalog.projects:
+        candidates = tuple(project for project in catalog.projects if project in historical_candidates)
+        return Match(
+            "ambiguous_project", "Для выбора проекта нужно уточнить контекст цепочки.",
+            candidates=candidates or catalog.projects,
+        )
+    return result
+
+
+def _match_project(mail: MailForMatching, catalog: Catalog, thread_projects: dict[str, Project]) -> Match:
     text = f"{mail.subject}\n{fresh_body(mail.body)}"
     words = f" {normalized_words(text)} "
     sender = mail.sender.casefold().strip()
@@ -57,18 +130,18 @@ def match_project(mail: MailForMatching, catalog: Catalog, threads: dict[str, Pr
     if len(matching_clients) > 1:
         return Match("ambiguous_client", "Письмо указывает на нескольких клиентов.", candidates=candidates)
 
-    identifier_text = normalize_identifier(text)
-    identifiers = set(IDENTIFIER.findall(identifier_text))
     projects_by_identifier = {
         normalize_identifier(identifier): project
         for project in catalog.projects
         for identifier in (project.code, project.contract)
         if identifier
     }
-    for identifier in projects_by_identifier:
-        prefix = r"(?:ДОГОВОР(?:А|У|ОМ|Е)?|КОНТРАКТ(?:А|У|ОМ|Е)?)\s*[№#]?\s*" if identifier.isdecimal() else ""
-        if re.search(rf"(?<![\w-]){prefix}{re.escape(identifier)}(?![\w-])", identifier_text):
-            identifiers.add(identifier)
+    text_identifiers = _identifiers_in(text, projects_by_identifier)
+    attachment_identifiers = {
+        identifier for filename in mail.attachments
+        for identifier in _identifiers_in(filename, projects_by_identifier, filename=True)
+    }
+    identifiers = text_identifiers | attachment_identifiers
     unknown_identifiers = identifiers - projects_by_identifier.keys()
     if unknown_identifiers:
         return Match(
@@ -78,14 +151,18 @@ def match_project(mail: MailForMatching, catalog: Catalog, threads: dict[str, Pr
         )
 
     numbered_projects = {projects_by_identifier[identifier] for identifier in identifiers}
-    thread_projects = {threads[reference] for reference in mail.references if reference in threads}
     titled_projects = {project for project in candidates if f" {normalized_words(project.title)} " in words}
-    matches = numbered_projects | thread_projects | titled_projects
+    attachment_words = tuple(f" {normalized_words(name.replace('_', ' '))} " for name in mail.attachments)
+    attachment_projects = {
+        project for project in catalog.projects
+        if any(f" {normalized_words(project.title)} " in name for name in attachment_words)
+    }
+    matches = numbered_projects | set(thread_projects.values()) | titled_projects | attachment_projects
     if len(matches) > 1:
         conflicting_projects = tuple(project for project in catalog.projects if project in matches)
         return Match(
             "conflicting_projects",
-            "Номера, названия или цепочка указывают на разные проекты.",
+            "Текст, имена вложений или цепочка указывают на разные проекты.",
             candidates=conflicting_projects,
         )
 
@@ -103,8 +180,13 @@ def match_project(mail: MailForMatching, catalog: Catalog, threads: dict[str, Pr
     project = next(iter(matches))
     if matching_clients and project.client not in matching_clients:
         return Match("client_conflict", "Указанный проект принадлежит другому клиенту.", candidates=candidates)
-    if numbered_projects:
+    if text_identifiers:
         return Match("identifier", "Найден точный номер проекта или договора.", project=project)
-    if thread_projects:
-        return Match("thread", "Проект найден по ранее разобранному письму в цепочке.", project=project)
-    return Match("title", "У клиента найден проект с указанным названием.", project=project)
+    if attachment_identifiers:
+        return Match("attachment_identifier", "В имени вложения найден номер проекта или договора.", project=project)
+    if titled_projects:
+        return Match("title", "У клиента найден проект с указанным названием.", project=project)
+    if attachment_projects:
+        return Match("attachment_title", "В имени вложения найдено название проекта.", project=project)
+    reference = next(iter(thread_projects))
+    return Match("thread", f"Проект найден по письму {reference} в цепочке.", project=project)

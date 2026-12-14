@@ -7,11 +7,12 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from email.message import EmailMessage
 from email.utils import parseaddr
+from typing import Any
 from urllib.parse import urlsplit
 
-from mail_arrival import IncomingMail, MailboxReadError, MailboxWriteError, Message
-from mail_content import MESSAGE_ID, mime_text, parse_mime
-from matching import MailForMatching
+from mail_arrival import IncomingMail, MailboxReadError, MailboxWriteError, Message, ThreadRepository
+from mail_content import MailContent, normalize_mail, normalize_message_id
+from matching import MailForMatching, ThreadMail
 from settings import DEFAULT_MAILBOX as MAILBOX
 from settings import FILE_ENVIRONMENT, environment_flag, environment_timeout, environment_value
 
@@ -32,6 +33,24 @@ FETCH_FIELDS = [
 SEARCH_FETCH_FIELDS = [*FETCH_FIELDS, "guid", "flags"]
 
 
+def fetch_mail_content(row: dict[str, Any]) -> MailContent:
+    return normalize_mail(row.get("text") or "", header_fallbacks={
+        "Subject": row.get("hdr.subject.utf8") or "",
+        "From": row.get("hdr.from.utf8") or "",
+        "To": row.get("hdr.to.utf8") or "",
+        "Message-ID": row.get("hdr.message-id") or "",
+    })
+
+
+def _matching_mail(content: MailContent) -> MailForMatching:
+    sender = parseaddr(content.sender)[1]
+    references = tuple(dict.fromkeys((*content.references, *content.reply_to_ids)))
+    return MailForMatching(
+        content.subject or "Без темы", content.body, sender if "@" in sender else "",
+        references=references, attachments=tuple(content.attachments),
+    )
+
+
 class DoveadmError(Exception):
     pass
 
@@ -48,7 +67,7 @@ def _translate_mailbox_read_errors() -> Iterator[None]:
         raise MailboxReadError("Ответ Doveadm не удалось прочитать. Повторяем подключение.") from error
 
 
-class Doveadm:
+class Doveadm(ThreadRepository):
     def __init__(self) -> None:
         url = environment_value("DOVEADM_URL", DEMO_URL)
         self.endpoint = urlsplit(url)
@@ -144,25 +163,51 @@ class Doveadm:
                 if not first_uid <= uid <= last_uid:
                     raise DoveadmError("Doveadm вернул письмо за пределами запроса.")
                 received_at = row.get("date.received.unixtime")
+                content = fetch_mail_content(row)
                 card = Message(
                     uidvalidity=uidvalidity,
                     uid=uid,
-                    subject=str(row.get("hdr.subject.utf8") or "Без темы").strip(),
-                    sender=str(row.get("hdr.from.utf8") or "Отправитель не указан").strip(),
-                    recipient=str(row.get("hdr.to.utf8") or "").strip(),
-                    message_id=str(row.get("hdr.message-id") or "").strip(),
+                    subject=content.subject or "Без темы",
+                    sender=content.sender or "Отправитель не указан",
+                    recipient=content.recipient,
+                    message_id=content.message_id,
                     received_at=int(received_at) if received_at else None,
                     preview=str(row.get("body.preview") or "").strip(),
+                    cc=content.cc,
+                    in_reply_to=content.in_reply_to,
+                    references=content.references,
+                    attachments=content.attachments,
                 )
                 raw_mime = str(row.get("text") or "")
-                raw = parse_mime(raw_mime)
-                body = mime_text(raw.get_body(preferencelist=("plain",)))
-                headers = (*raw.get_all("In-Reply-To", []), *raw.get_all("References", []))
-                references = tuple(dict.fromkeys(MESSAGE_ID.findall(" ".join(map(str, headers)))))
-                sender = parseaddr(card.sender)[1]
-                matching = MailForMatching(card.subject, body, sender if "@" in sender else "", references)
-                messages.append(IncomingMail(card, matching, raw_mime))
+                messages.append(IncomingMail(card, _matching_mail(content), raw_mime))
         return sorted(messages, key=lambda arrival: arrival.message.uid)
+
+    def find_thread_messages(self, message_ids: tuple[str, ...]) -> dict[str, ThreadMail]:
+        if not message_ids:
+            return {}
+
+        with _translate_mailbox_read_errors():
+            scope = self.mailbox_query(self.mailbox)
+            if scope is None:
+                return {}
+            # HEADER ищет по подстроке. Скобки Message-ID сужают запрос, затем сверяем заголовки целиком.
+            conditions = ["HEADER", "Message-ID", message_ids[0]]
+            for message_id in message_ids[1:]:
+                conditions.extend(("OR", "HEADER", "Message-ID", message_id))
+            query = [*scope, "(", *conditions, ")"] if len(message_ids) > 1 else [*scope, *conditions]
+            rows = self.command("fetch", field=["uid", "hdr.message-id"], query=query)
+            requested = set(message_ids)
+            uids: dict[str, int] = {}
+            for row in sorted(rows, key=lambda item: int(item["uid"])):
+                message_id = f'<{normalize_message_id(row.get("hdr.message-id") or "")}>'
+                if message_id in requested:
+                    uids.setdefault(message_id, int(row["uid"]))
+            result = {}
+            for row in self.fetch_by_uids(scope, list(uids.values())):
+                content = fetch_mail_content(row)
+                if uids.get(content.message_id) == int(row["uid"]):
+                    result[content.message_id] = ThreadMail(content.message_id, _matching_mail(content))
+            return result
 
     def save_message(self, mailbox: str, message: EmailMessage) -> None:
         try:
