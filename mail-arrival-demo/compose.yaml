@@ -6,7 +6,7 @@ services:
     env_file:
       - .env
     environment:
-      DOVEADM_URL: "${DOVEADM_URL:-http://host.docker.internal:18080/doveadm/v1}"
+      DOVEADM_URL: "${DOVEADM_URL:?Set DOVEADM_URL in mail-arrival-demo/.env}"
       APP_HOST: 0.0.0.0
       APP_PORT: "8001"
     ports:

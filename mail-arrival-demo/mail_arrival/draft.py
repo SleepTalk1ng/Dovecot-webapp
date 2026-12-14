@@ -20,12 +20,12 @@ class MailDraft:
         sender = Address(addr_spec=self.sender.strip())
         recipient = Address(addr_spec=self.recipient.strip())
         if not all(address.username and address.domain for address in (sender, recipient)):
-            raise ValueError("Введи полный адрес отправителя и получателя.")
+            raise ValueError("Нужны полные адреса отправителя и получателя.")
         if not self.subject.strip() or not self.body.strip():
-            raise ValueError("Заполни тему и текст письма.")
+            raise ValueError("Тема и текст письма обязательны.")
         reply = self.in_reply_to.strip()
         if reply and not MESSAGE_ID.fullmatch(reply):
-            raise ValueError("Укажи Message-ID ответа вместе с угловыми скобками.")
+            raise ValueError("Message-ID ответа должен быть в угловых скобках.")
 
         message = EmailMessage(policy=SMTP)
         message["From"] = Address(self.sender_name.strip(), username=sender.username, domain=sender.domain)

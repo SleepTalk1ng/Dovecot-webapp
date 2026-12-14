@@ -1,0 +1,12 @@
+name: mail-arrival-demo
+
+services:
+  mail-arrival-demo:
+    build: .
+    network_mode: host
+    env_file:
+      - .env
+    environment:
+      DOVEADM_URL: "${DOVEADM_URL:?Set DOVEADM_URL in mail-arrival-demo/.env}"
+      APP_HOST: "127.0.0.1"
+      APP_PORT: "${MAIL_ARRIVAL_PORT:-8001}"

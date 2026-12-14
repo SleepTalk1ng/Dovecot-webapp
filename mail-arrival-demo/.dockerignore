@@ -7,7 +7,7 @@
 **/__pycache__
 **/*.pyc
 Dockerfile
-compose.yaml
+compose*.yaml
 README.md
 test_*.py
 created-projects.json

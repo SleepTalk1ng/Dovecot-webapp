@@ -140,7 +140,7 @@ class InboxService:
                 for code, context in candidate_contexts.items()
             ):
                 result = Match(
-                    "ai_catalog_changed", "Справочник изменился во время разбора. Повтори разбор.",
+                    "ai_catalog_changed", "Справочник изменился во время разбора. Нужно повторить разбор.",
                     candidates=current_match.candidates,
                 )
             self._apply_match(message, result)
@@ -203,7 +203,7 @@ class InboxService:
         if not self._demo_delivery:
             raise DemoDeliveryForbidden("Ручное создание доступно для локального демоящика.")
         if self._connection != "watching":
-            raise MailboxNotReady("Дождись подключения наблюдателя к Dovecot.")
+            raise MailboxNotReady("Нужно дождаться подключения наблюдателя к Dovecot.")
         try:
             message = draft.to_message()
         except (MessageError, ValueError) as error:

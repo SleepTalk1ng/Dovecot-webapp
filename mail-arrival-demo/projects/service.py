@@ -54,7 +54,7 @@ class ProjectService:
     ) -> tuple[Project, Catalog]:
         title, contract = title.strip(), contract.strip()
         if not title:
-            raise ProjectInputError("Укажи название проекта.")
+            raise ProjectInputError("Название проекта обязательно.")
 
         record, catalog = self._repository.append(partial(
             _prepare_project, title=title, contract=contract, client_id=client_id,
@@ -81,7 +81,7 @@ def _prepare_project(
     if client_id is None:
         name = client_name.strip()
         if not name:
-            raise ProjectInputError("Укажи имя нового клиента или название компании.")
+            raise ProjectInputError("Необходимо указать имя нового клиента или название компании.")
         client_id = uuid4().hex
         sender = source["sender_address"].strip()
         new_client = {"names": [name], "emails": [sender] if sender else []}

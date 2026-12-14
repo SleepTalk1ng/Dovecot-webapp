@@ -10,7 +10,7 @@ from .models import IncomingMail
 
 class MailboxReader(Protocol):
     def status(self) -> tuple[int, int]:
-        """Возвращает UIDVALIDITY и UIDNEXT или возбуждает исключение MailboxReadError."""
+        """Возвращает UIDVALIDITY и UIDNEXT. При сбое возникает исключение MailboxReadError."""
         ...
 
     def fetch(self, uidvalidity: int, first_uid: int, last_uid: int) -> list[IncomingMail]: ...
@@ -23,7 +23,7 @@ class DemoMailDelivery(Protocol):
 class ThreadRepository(ABC):
     @abstractmethod
     def find_thread_messages(self, message_ids: tuple[str, ...]) -> dict[str, ThreadMail]:
-        """Ищет точные Message-ID в текущем ящике. При сбое возбуждает MailboxReadError."""
+        """Ищет точные Message-ID в текущем ящике. При сбое возникает исключение MailboxReadError."""
 
 
 class MatchResolver(Protocol):
