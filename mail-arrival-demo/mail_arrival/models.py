@@ -4,6 +4,9 @@ from matching import MailForMatching, MatchSource
 from projects import Project
 
 
+MessageKey = tuple[str, str, int, int]
+
+
 @dataclass(frozen=True)
 class Message:
     uidvalidity: int# Поколение почтовой папки. При смене UIDVALIDITY прежние UID могут указывать на другие письма.
@@ -26,6 +29,12 @@ class Message:
     thread_message_ids: tuple[str, ...] = ()# ID найденных писем-предков (до MAX_THREAD_ANCESTORS), затем ID текущего письма, если он есть.
     matched_by: MatchSource | None = None
     confidence: float | None = None
+    user: str = ""
+    mailbox: str = ""
+
+    @property
+    def key(self) -> MessageKey:
+        return self.user, self.mailbox, self.uidvalidity, self.uid
 
 
 @dataclass(frozen=True)
@@ -34,6 +43,13 @@ class IncomingMail:
     matching: MailForMatching
     raw_mime: str
     html_text: str = ""
+    guid: str = ""
+
+
+@dataclass(frozen=True)
+class MailFolder:
+    user: str
+    mailbox: str
 
 
 @dataclass(frozen=True)

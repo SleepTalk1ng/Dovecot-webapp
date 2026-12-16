@@ -3,8 +3,6 @@ from typing import Annotated
 
 from pydantic import BaseModel, BeforeValidator, Field
 
-from settings import DEFAULT_MAILBOX
-
 from .flags import SearchFlag
 
 
@@ -31,12 +29,18 @@ class SearchRequest(BaseModel):
         description=r"Все перечисленные флаги письма, например \Seen и $Label1.",
         examples=[[r"\Seen"]],
     )
-    mailbox: str = Field(default=DEFAULT_MAILBOX, min_length=1)
+    user: str | None = Field(default=None, min_length=1, description="Владелец. По умолчанию все доступные пользователи.")
+    mailbox: str | None = Field(
+        default=None, min_length=1, description="Полное имя папки. По умолчанию все доступные папки.",
+    )
+    uidvalidity: Annotated[int, Field(ge=1, le=2**32 - 1), _integer_input] | None = None
     page: Annotated[int, Field(ge=1), _integer_input] = 1
     per_page: Annotated[int, Field(ge=1, le=100), _integer_input] = 20
 
 
 class SearchItem(BaseModel):
+    user: str
+    uidvalidity: int
     uid: int
     message_id: str
     mailbox: str

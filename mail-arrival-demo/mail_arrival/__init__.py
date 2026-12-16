@@ -1,3 +1,4 @@
+from .directory import MailScope
 from .draft import MailDraft
 from .errors import (
     ArrivalError,
@@ -11,10 +12,10 @@ from .errors import (
     MessageStateChanged,
     UnknownProject,
 )
-from .models import InboxCursor, InboxSnapshot, IncomingMail, Message
-from .ports import ArrivalNotifier, DemoMailDelivery, MailboxReader, MatchResolver, ThreadRepository
+from .models import InboxCursor, InboxSnapshot, IncomingMail, MailFolder, Message
+from .ports import ArrivalNotifier, DemoMailDelivery, MailboxReader, MailDirectory, MatchResolver, ThreadRepository
 from .service import InboxService
-from .watcher import watch_inbox
+from .watcher import MailWatcher, watch_inbox
 
 __all__ = [
     "ArrivalError",
@@ -32,6 +33,10 @@ __all__ = [
     "MailboxReadError",
     "MailboxReader",
     "MailboxWriteError",
+    "MailDirectory",
+    "MailFolder",
+    "MailScope",
+    "MailWatcher",
     "MatchResolver",
     "Message",
     "MessageNotFound",

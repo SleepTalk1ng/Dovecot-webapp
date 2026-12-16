@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Входящие письма</title>
+  <title>Общая почта</title>
   <style>
     :root {
       color-scheme: dark;
@@ -46,6 +46,7 @@
     [hidden] { display: none !important; }
     article { border: 1px solid #333a45; border-left: 2px solid var(--accent); background: #1f232a; border-radius: 8px; padding: .85rem .85rem .75rem; min-width: 0; }
     article h3 { font-size: .98rem; line-height: 1.4; margin: 0 0 .4rem; overflow-wrap: anywhere; }
+    .source { color: var(--blue); font-size: .8rem; margin-bottom: .45rem; overflow-wrap: anywhere; }
     .sender, .meta { color: var(--muted); font-size: .8rem; overflow-wrap: anywhere; }
     .preview { margin: .75rem 0 0; color: #d0d7e2; font-size: .9rem; line-height: 1.55; overflow-wrap: anywhere; }
     .match { margin: .75rem 0 0; padding: .65rem .7rem; background: #191d22; border-radius: 6px; font-size: .85rem; line-height: 1.5; }
@@ -89,8 +90,8 @@
   <main>
     <header class="heading">
       <div>
-        <h1>Входящие письма</h1>
-        <p class="mailbox" id="mailbox">Dovecot · INBOX</p>
+        <h1>Общая почта</h1>
+        <p class="mailbox">Новые письма всех подключённых пользователей и папок</p>
       </div>
       <div class="toolbar">
         <span class="connection" id="connection" role="status">Подключение к Dovecot</span>
@@ -180,7 +181,6 @@
   <script>
     const connection = document.getElementById('connection');
     const connectionError = document.getElementById('connection-error');
-    const mailbox = document.getElementById('mailbox');
     const draftMailbox = document.getElementById('draft-mailbox');
     const openDraft = document.getElementById('open-draft');
     const draft = document.getElementById('draft');
@@ -237,7 +237,8 @@
     }
 
     function messageAction(message, action) {
-      return `/api/messages/${message.uidvalidity}/${message.uid}/${action}`;
+      const source = new URLSearchParams({user: message.user, mailbox: message.mailbox});
+      return `/api/messages/${message.uidvalidity}/${message.uid}/${action}?${source}`;
     }
 
     function projectLabel(project, showCode = false) {
@@ -292,7 +293,7 @@
     async function pickProject(message) {
       const context = { message, projects: [] };
       activeReview = context;
-      text(document.getElementById('review-subject'), message.subject);
+      text(document.getElementById('review-subject'), `${message.user} · ${message.mailbox} · ${message.subject}`);
       text(reviewError, '');
       text(projectNote, 'Загрузка справочника…');
       projectFilter.value = '';
@@ -329,7 +330,7 @@
       projectForm.elements.namedItem('title').value = message.subject === 'Без темы' ? '' : message.subject.slice(0, 200);
       const senderName = message.sender.includes('<') ? message.sender.split('<')[0].trim() : '';
       projectForm.elements.namedItem('client_name').value = senderName.slice(0, 200);
-      text(document.getElementById('project-source'), message.subject);
+      text(document.getElementById('project-source'), `${message.user} · ${message.mailbox} · ${message.subject}`);
       text(document.getElementById('new-client-contact'), `Отправитель письма · ${message.sender}`);
       text(projectError, '');
       projectClient.replaceChildren(new Option('Загрузка клиентов…', ''));
@@ -353,6 +354,7 @@
       const article = element('article', '', 'fresh');
       article.dataset.key = key;
       article.dataset.signature = signature;
+      article.append(element('div', `${message.user} · ${message.mailbox}`, 'source'));
       article.append(element('h3', message.subject), element('div', message.sender, 'sender'));
       if (message.recipient) article.append(element('div', `Кому · ${message.recipient}`, 'sender'));
       if (message.preview) article.append(element('p', message.preview, 'preview'));
@@ -402,7 +404,7 @@
       const list = lane.querySelector('.list');
       const previous = new Map([...list.children].map(card => [card.dataset.key, card]));
       const cards = messages.map(message => {
-        const key = `${message.uidvalidity}:${message.uid}`;
+        const key = JSON.stringify([message.user, message.mailbox, message.uidvalidity, message.uid]);
         const signature = JSON.stringify(message);
         const existing = previous.get(key);
         return existing?.dataset.signature === signature ? existing : card(message, key, signature);
@@ -419,9 +421,8 @@
       connection.dataset.state = data.connection;
       text(connection, connectionLabels[data.connection]);
       text(connectionError, data.error);
-      text(mailbox, `${data.user} · ${data.mailbox}`);
-      mailboxName = data.mailbox;
-      text(draftMailbox, `Письмо попадёт в ${mailboxName} демостенда и пройдёт обычную обработку.`);
+      mailboxName = data.mailbox || 'INBOX';
+      text(draftMailbox, `Письмо попадёт в папку ${mailboxName} пользователя ${data.user}.`);
       text(saveDraft, `Добавить в ${mailboxName}`);
       openDraft.disabled = !(data.demo_delivery && data.connection === 'watching');
       for (const lane of lanes) renderLane(lane, data.messages.filter(message => message.status === lane.dataset.state));

@@ -1,59 +1,34 @@
 import asyncio
-import json
+import hashlib
 import logging
-import os
-import tempfile
 from collections.abc import Sequence
-from dataclasses import dataclass
 from enum import Enum, auto
-from pathlib import Path
 
 import httpx
 
-from mail_arrival import ArrivalNotifier, InboxCursor, IncomingMail
+from mail_arrival import ArrivalNotifier, InboxCursor, IncomingMail, MailFolder
 from mail_content import received_datetime
-from settings import SEARCH_TIMEZONE, WebhookSettings
+from settings import SEARCH_TIMEZONE, MailSettings, WebhookSettings
+from webhook_store import WebhookStore
 
 
 logger = logging.getLogger(__name__)
 REDELIVERY_DELAY = 30
 
 
-def load_cursor(path: Path) -> InboxCursor | None:
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        return None
-    except ValueError:
-        raise ValueError("CRM_WEBHOOK_STATE_FILE: не удалось прочитать JSON.") from None
-
-    if not (
-        isinstance(data, dict)
-        and type(data.get("uidvalidity")) is int and 1 <= data["uidvalidity"] < 2**32
-        and type(data.get("last_sent_uid")) is int and 0 <= data["last_sent_uid"] < 2**32
-    ):
-        raise ValueError("CRM_WEBHOOK_STATE_FILE: некорректный курсор почтового ящика.")
-    return InboxCursor(data["uidvalidity"], data["last_sent_uid"])
+def message_digest(folder: MailFolder, arrival: IncomingMail) -> str:
+    message = arrival.message
+    if arrival.guid:
+        identity = f"guid:{arrival.guid}"
+    elif message.message_id:
+        identity = f"id:{message.message_id}"
+    else:
+        # Без устойчивого идентификатора не объединяем разные письма по теме или тексту.
+        identity = f"uid:{folder.mailbox}:{message.uidvalidity}:{message.uid}"
+    return hashlib.sha256(identity.encode()).hexdigest()
 
 
-def save_cursor(path: Path, cursor: InboxCursor) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary_path = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="w", encoding="utf-8", dir=path.parent, prefix=".webhook-", suffix=".tmp", delete=False,
-        ) as output:
-            temporary_path = Path(output.name)
-            json.dump({"uidvalidity": cursor.uidvalidity, "last_sent_uid": cursor.last_uid}, output)
-            output.flush()
-            os.fsync(output.fileno())
-        os.replace(temporary_path, path)
-    finally:
-        if temporary_path is not None:
-            temporary_path.unlink(missing_ok=True)
-
-
-def message_payload(mailbox: str, arrival: IncomingMail) -> dict[str, object]:
+def message_payload(folder: MailFolder, arrival: IncomingMail, *, sent: bool) -> dict[str, object]:
     message = arrival.message
     received_at = None
     if message.received_at is not None:
@@ -64,8 +39,9 @@ def message_payload(mailbox: str, arrival: IncomingMail) -> dict[str, object]:
                 "Дата получения вне допустимого диапазона uidvalidity=%s uid=%s.", message.uidvalidity, message.uid,
             )
     return {
-        "event": "message.received",
-        "mailbox": mailbox,
+        "event": "message.sent" if sent else "message.received",
+        "user": folder.user,
+        "mailbox": folder.mailbox,
         "uidvalidity": message.uidvalidity,
         "uid": message.uid,
         "message_id": message.message_id,
@@ -89,26 +65,15 @@ class DeliveryResult(Enum):
     DEFERRED = auto()
 
 
-@dataclass(frozen=True)
-class _Batch:
-    cursor: InboxCursor
-    events: tuple[dict[str, object], ...]
-
-
 class WebhookNotifier(ArrivalNotifier):
-    def __init__(self, client: httpx.AsyncClient, settings: WebhookSettings, mailbox: str) -> None:
+    def __init__(
+        self, client: httpx.AsyncClient, settings: WebhookSettings, rules: MailSettings, store: WebhookStore,
+    ) -> None:
         self._client = client
         self._settings = settings
-        self._mailbox = mailbox
+        self._rules = rules
+        self._store = store
         self._headers = {b"X-Webhook-Secret": settings.secret.encode()} if settings.secret else {}
-        self._queue: asyncio.Queue[_Batch] = asyncio.Queue(maxsize=4)
-
-    async def enqueue(self, cursor: InboxCursor, arrivals: Sequence[IncomingMail]) -> None:
-        events = tuple(message_payload(self._mailbox, arrival) for arrival in arrivals)
-        await self._queue.put(_Batch(cursor, events))
-        if not events:
-            # Записываем исходную позицию до того, как наблюдатель объявит о готовности.
-            await self._queue.join()
 
     async def send(self, event: dict[str, object]) -> DeliveryResult:
         for attempt in range(self._settings.max_retries + 1):
@@ -141,23 +106,20 @@ class WebhookNotifier(ArrivalNotifier):
         )
         return DeliveryResult.DEFERRED
 
-    async def _commit(self, cursor: InboxCursor) -> None:
-        if self._settings.state_file is None:
-            return
-        # Повторяем только запись, если CRM уже обработала партию.
-        while True:
-            try:
-                await asyncio.to_thread(save_cursor, self._settings.state_file, cursor)
-                return
-            except OSError as error:
-                logger.error("Не удалось сохранить курсор CRM (%s). Повтор через 3 с.", type(error).__name__)
-                await asyncio.sleep(3)
-
-    async def run(self) -> None:
-        while True:
-            batch = await self._queue.get()
-            for event in batch.events:
-                while await self.send(event) is DeliveryResult.DEFERRED:
+    async def deliver(self, folder: MailFolder, cursor: InboxCursor, arrivals: Sequence[IncomingMail]) -> None:
+        sent = folder.mailbox.casefold() in self._rules.sent_mailboxes
+        for index, arrival in enumerate(arrivals):
+            digest = message_digest(folder, arrival)
+            async with self._store.delivery_lock(folder.user, digest):
+                if self._store.delivered(folder.user, digest):
+                    continue
+                payload = message_payload(folder, arrival, sent=sent)
+                while (result := await self.send(payload)) is DeliveryResult.DEFERRED:
                     await asyncio.sleep(REDELIVERY_DELAY)
-            await self._commit(batch.cursor)
-            self._queue.task_done()
+                if result is DeliveryResult.DELIVERED:
+                    last = index == len(arrivals) - 1
+                    await self._store.commit(folder, cursor if last else None, digest)
+                    if last:
+                        return
+        # Пустой диапазон UID, дубликат или окончательный отказ в конце партии.
+        await self._store.commit(folder, cursor)

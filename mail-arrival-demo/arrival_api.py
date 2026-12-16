@@ -185,8 +185,11 @@ async def clients(service: ProjectServiceDep) -> list[dict[str, str]]:
 
 
 @json_router.post("/api/messages/{uidvalidity}/{uid}/review", responses={**_MESSAGE_ERRORS, **_CATALOG_ERRORS})
-async def review_message(uidvalidity: MailUid, uid: MailUid, review: Review, inbox: InboxDep) -> Message:
-    return await inbox.review(uidvalidity, uid, review.project_code)
+async def review_message(
+    uidvalidity: MailUid, uid: MailUid, review: Review, inbox: InboxDep,
+    user: str | None = None, mailbox: str | None = None,
+) -> Message:
+    return await inbox.review(uidvalidity, uid, review.project_code, user=user, mailbox=mailbox)
 
 
 @json_router.post(
@@ -197,10 +200,13 @@ async def review_message(uidvalidity: MailUid, uid: MailUid, review: Review, inb
         HTTPStatus.SERVICE_UNAVAILABLE: {"model": ErrorResponse, "description": "Не удалось создать проект"},
     },
 )
-async def create_project(uidvalidity: MailUid, uid: MailUid, draft: NewProject, inbox: InboxDep) -> Message:
+async def create_project(
+    uidvalidity: MailUid, uid: MailUid, draft: NewProject, inbox: InboxDep,
+    user: str | None = None, mailbox: str | None = None,
+) -> Message:
     try:
         return await inbox.create_project(
-            uidvalidity, uid, title=draft.title, contract=draft.contract,
+            uidvalidity, uid, user=user, mailbox=mailbox, title=draft.title, contract=draft.contract,
             client_id=draft.client_id, client_name=draft.client_name,
         )
     except ProjectInputError as error:

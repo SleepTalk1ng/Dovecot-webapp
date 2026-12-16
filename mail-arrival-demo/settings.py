@@ -1,6 +1,7 @@
 import re
 from dataclasses import dataclass, field
 from datetime import timedelta, timezone
+from enum import StrEnum
 from math import isfinite
 from os import environ
 from pathlib import Path
@@ -35,15 +36,75 @@ def environment_flag(name: str, default: bool) -> bool:
     raise ValueError(f"{name}: ожидается логическое значение (true/false).")
 
 
-def environment_timeout(name: str, default: float) -> float:
+def environment_timeout(name: str, default: float, *, legacy_name: str | None = None) -> float:
     message = f"{name}: ожидается положительный таймаут в секундах."
     try:
-        timeout = float(environment_value(name, str(default)))
+        timeout = float(environment_value(name, str(default), legacy_name=legacy_name))
     except ValueError:
         raise ValueError(message) from None
     if not isfinite(timeout) or timeout <= 0:
         raise ValueError(message)
     return timeout
+
+
+def _names(name: str, legacy_name: str, default: str = "") -> tuple[str, ...]:
+    values = environment_value(name, default, legacy_name=legacy_name).split(",")
+    return tuple(dict.fromkeys(value.strip() for value in values if value.strip()))
+
+
+class DiscoveryMode(StrEnum):
+    FILESYSTEM = "filesystem"
+    USERDB = "userdb"
+    MANUAL = "manual"
+
+
+@dataclass(frozen=True)
+class MailSettings:
+    discovery_mode: DiscoveryMode
+    users: tuple[str, ...]
+    excluded_users: frozenset[str]
+    mailboxes: frozenset[str]
+    excluded_mailboxes: frozenset[str]
+    sent_mailboxes: frozenset[str]
+    discovery_interval: float
+
+    def includes_user(self, user: str) -> bool:
+        name = user.casefold()
+        return "*" not in self.excluded_users and name not in self.excluded_users and (
+            "*" in self.users or any(name == configured.casefold() for configured in self.users)
+        )
+
+    def includes_mailbox(self, mailbox: str) -> bool:
+        name = mailbox.casefold()
+        return "*" not in self.excluded_mailboxes and name not in self.excluded_mailboxes and (
+            "*" in self.mailboxes or name in self.mailboxes
+        )
+
+
+def mail_settings() -> MailSettings:
+    users = _names("MAIL_USERS", "WATCH_USERS", "*")
+    mailboxes = _names("MAILBOXES", "WATCH_MAILBOXES", "*")
+    if not users or not mailboxes:
+        raise ValueError("MAIL_USERS и MAILBOXES: укажите список имён или *.")
+    # Старые конфигурации с явным списком не требуют перечисления через Doveadm.
+    default_mode = DiscoveryMode.USERDB if "*" in users else DiscoveryMode.MANUAL
+    try:
+        mode = DiscoveryMode(environment_value("MAIL_DISCOVERY_MODE", default_mode).strip().lower())
+    except ValueError:
+        raise ValueError("MAIL_DISCOVERY_MODE: ожидается filesystem, userdb или manual.") from None
+    if mode is DiscoveryMode.MANUAL and any("*" in user or "?" in user for user in users):
+        raise ValueError("MAIL_DISCOVERY_MODE=manual: укажите в MAIL_USERS имена пользователей без масок.")
+    return MailSettings(
+        discovery_mode=mode,
+        users=users,
+        excluded_users=frozenset(name.casefold() for name in _names("MAIL_EXCLUDED_USERS", "WATCH_EXCLUDED_USERS")),
+        mailboxes=frozenset(name.casefold() for name in mailboxes),
+        excluded_mailboxes=frozenset(name.casefold() for name in _names("MAIL_EXCLUDED_MAILBOXES", "WATCH_EXCLUDED_MAILBOXES")),
+        sent_mailboxes=frozenset(name.casefold() for name in _names(
+            "MAIL_SENT_MAILBOXES", "WATCH_SENT_MAILBOXES", "Sent,Sent Items,Sent Mail,Отправленные",
+        )),
+        discovery_interval=environment_timeout("MAIL_DISCOVERY_INTERVAL", 60, legacy_name="WATCH_DISCOVERY_INTERVAL"),
+    )
 
 
 @dataclass(frozen=True)
@@ -94,6 +155,3 @@ def search_timezone() -> timezone:
 
 
 SEARCH_TIMEZONE = search_timezone()
-DEFAULT_MAILBOX = environment_value("DEFAULT_MAILBOX", "INBOX")
-if not DEFAULT_MAILBOX.strip():
-    raise ValueError("DEFAULT_MAILBOX: требуется имя почтового ящика.")

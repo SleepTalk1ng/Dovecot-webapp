@@ -16,8 +16,8 @@ from .errors import (
     MessageStateChanged,
     UnknownProject,
 )
-from .models import InboxCursor, InboxSnapshot, IncomingMail, Message
-from .ports import ArrivalNotifier, DemoMailDelivery, MatchResolver, ThreadRepository
+from .models import InboxSnapshot, IncomingMail, MailFolder, Message, MessageKey
+from .ports import DemoMailDelivery, MatchResolver, ThreadRepository
 from .threads import resolve_threads
 
 
@@ -26,7 +26,6 @@ class InboxService:
         self, *, user: str, mailbox: str, demo_delivery: bool, project_service: ProjectService,
         delivery: DemoMailDelivery, resolver: MatchResolver | None = None,
         thread_repository: ThreadRepository | None = None,
-        notifier: ArrivalNotifier | None = None,
     ) -> None:
         self._user = user
         self._mailbox = mailbox
@@ -35,11 +34,10 @@ class InboxService:
         self._delivery = delivery
         self._resolver = resolver
         self._thread_repository = thread_repository
-        self._notifier = notifier
-        self._catalog, self._thread_projects = project_service.load_for_account(user)
+        self._catalog, self._thread_projects = project_service.load_for_board()
         self._ai_queue: asyncio.Queue[IncomingMail] = asyncio.Queue()
-        self._messages: dict[tuple[int, int], Message] = {}
-        self._received: dict[tuple[int, int], IncomingMail] = {}
+        self._messages: dict[MessageKey, Message] = {}
+        self._received: dict[MessageKey, IncomingMail] = {}
         self._connection = "connecting"
         self._error = ""
         self._revision = 0
@@ -52,18 +50,18 @@ class InboxService:
             self._connection = connection
             self._error = error
             for message in messages:
-                self._messages[(message.uidvalidity, message.uid)] = message
+                self._messages[message.key] = message
             self._notify()
 
     def _notify(self) -> None:
         self._revision += 1
         self._changed.notify_all()
 
-    def _match_locally(self, mail: MailForMatching) -> Match:
+    def _match_locally(self, user: str, mail: MailForMatching) -> Match:
         projects_by_code = {project.code: project for project in self._catalog.projects}
         referenced_projects: dict[str, Project] = {}
         for reference in mail.references:
-            project_code = self._thread_projects.get(reference)
+            project_code = self._thread_projects.get((user, reference))
             if project_code is None:
                 continue
             project = projects_by_code.get(project_code)
@@ -72,9 +70,9 @@ class InboxService:
         return match_project(mail, self._catalog, referenced_projects)
 
     def _apply_match(self, message: Message, result: Match) -> Message:
-        key = (message.uidvalidity, message.uid)
+        key = message.key
         if result.project is not None and message.message_id:
-            self._thread_projects[message.message_id] = result.project.code
+            self._thread_projects[message.user, message.message_id] = result.project.code
         if result.project is not None:
             self._received.pop(key, None)
         resolved = replace(
@@ -87,28 +85,39 @@ class InboxService:
 
     def _submit_match(self, arrival: IncomingMail) -> Message:
         message = arrival.message
-        result = self._match_locally(arrival.matching)
+        result = self._match_locally(message.user, arrival.matching)
         if self._resolver is None or result.rule != "ambiguous_project":
             return self._apply_match(message, result)
 
         pending = replace(message, reason="Ожидаем разбор GigaChat.")
-        self._messages[(message.uidvalidity, message.uid)] = pending
+        self._messages[message.key] = pending
         self._ai_queue.put_nowait(arrival)
         return pending
 
-    async def process_batch(self, cursor: InboxCursor, arrivals: Sequence[IncomingMail]) -> None:
-        if arrivals:
-            await self.publish("watching", messages=[arrival.message for arrival in arrivals])
-            await self.match_arrivals(arrivals)
-        if self._notifier is not None:
-            await self._notifier.enqueue(cursor, arrivals)
+    async def process_batch(
+        self, folder: MailFolder, arrivals: Sequence[IncomingMail], reader: ThreadRepository,
+    ) -> None:
+        if not arrivals:
+            return
+        scoped = [
+            replace(item, message=replace(item.message, user=folder.user, mailbox=folder.mailbox))
+            for item in arrivals
+        ]
+        await self.publish("watching", messages=[item.message for item in scoped])
+        await self.match_arrivals(scoped, reader)
 
-    async def match_arrivals(self, arrivals: Sequence[IncomingMail]) -> None:
-        resolved_arrivals = await asyncio.to_thread(resolve_threads, arrivals, self._thread_repository)
+    async def match_arrivals(
+        self, arrivals: Sequence[IncomingMail], reader: ThreadRepository | None = None,
+    ) -> None:
+        repository = reader if reader is not None else self._thread_repository
+        resolved_arrivals = await asyncio.to_thread(resolve_threads, arrivals, repository)
         async with self._changed:
             for arrival in resolved_arrivals:
                 message = arrival.message
-                self._received[(message.uidvalidity, message.uid)] = arrival
+                if not message.user or not message.mailbox:
+                    message = replace(message, user=self._user, mailbox=self._mailbox)
+                    arrival = replace(arrival, message=message)
+                self._received[message.key] = arrival
                 self._submit_match(arrival)
             self._notify()
 
@@ -126,7 +135,7 @@ class InboxService:
     async def _match_with_ai(self, arrival: IncomingMail, resolver: MatchResolver) -> None:
         message = arrival.message
         async with self._changed:
-            initial_match = self._match_locally(arrival.matching)
+            initial_match = self._match_locally(message.user, arrival.matching)
             if initial_match.rule != "ambiguous_project":
                 self._apply_match(message, initial_match)
                 self._notify()
@@ -141,7 +150,7 @@ class InboxService:
         )
 
         async with self._changed:
-            current_match = self._match_locally(arrival.matching)
+            current_match = self._match_locally(message.user, arrival.matching)
             if current_match.rule != "ambiguous_project":
                 result = current_match
             elif current_match.candidates != initial_match.candidates or any(
@@ -155,25 +164,39 @@ class InboxService:
             self._apply_match(message, result)
             self._notify()
 
-    def _failed_message(self, key: tuple[int, int]) -> Message:
-        message = self._messages.get(key)
+    def _failed_message(
+        self, uidvalidity: int, uid: int, user: str | None, mailbox: str | None,
+    ) -> Message:
+        if user is not None and mailbox is not None:
+            message = self._messages.get((user, mailbox, uidvalidity, uid))
+        else:
+            matches = [
+                entry for entry in self._messages.values()
+                if entry.uidvalidity == uidvalidity and entry.uid == uid
+                and (user is None or entry.user == user) and (mailbox is None or entry.mailbox == mailbox)
+            ]
+            if len(matches) > 1:
+                raise MessageStateChanged("Найдено несколько писем. Укажите user и mailbox.")
+            message = matches[0] if matches else None
         if message is None:
             raise MessageNotFound("Письмо отсутствует в текущем сеансе.")
         if message.status != "failed":
             raise MessageStateChanged("Статус письма уже изменился.")
         return message
 
-    async def review(self, uidvalidity: int, uid: int, project_code: str | None) -> Message:
+    async def review(
+        self, uidvalidity: int, uid: int, project_code: str | None, *,
+        user: str | None = None, mailbox: str | None = None,
+    ) -> Message:
         async with self._changed:
-            message_key = (uidvalidity, uid)
-            message = self._failed_message(message_key)
+            message = self._failed_message(uidvalidity, uid, user, mailbox)
             try:
                 self._catalog = await asyncio.to_thread(self._project_service.catalog)
             except (OSError, ValueError, TypeError, KeyError) as error:
                 raise CatalogUnavailable("Справочник проектов не удалось прочитать.") from error
 
             if project_code is None:
-                resolved = self._submit_match(self._received[message_key])
+                resolved = self._submit_match(self._received[message.key])
                 self._notify()
                 return resolved
 
@@ -186,13 +209,13 @@ class InboxService:
 
     async def create_project(
         self, uidvalidity: int, uid: int, *, title: str, contract: str, client_id: str | None, client_name: str,
+        user: str | None = None, mailbox: str | None = None,
     ) -> Message:
         async with self._changed:
-            key = (uidvalidity, uid)
-            message = self._failed_message(key)
-            arrival = self._received[key]
+            message = self._failed_message(uidvalidity, uid, user, mailbox)
+            arrival = self._received[message.key]
             source: ProjectSource = {
-                "account": self._user, "mailbox": self._mailbox, "uidvalidity": uidvalidity, "uid": uid,
+                "account": message.user, "mailbox": message.mailbox, "uidvalidity": uidvalidity, "uid": uid,
                 "message_id": message.message_id, "received_at": message.received_at,
                 "subject": message.subject, "sender": message.sender, "recipient": message.recipient,
                 "sender_address": arrival.matching.sender, "references": message.references,
@@ -225,10 +248,12 @@ class InboxService:
         async with self._changed:
             await asyncio.wait_for(self._changed.wait_for(lambda: self._revision != after_revision), timeout)
             return self._revision, InboxSnapshot(
-                user=self._user,
-                mailbox=self._mailbox,
+                user=self._user if self._demo_delivery else "",
+                mailbox=self._mailbox if self._demo_delivery else "",
                 connection=self._connection,
                 error=self._error,
                 demo_delivery=self._demo_delivery,
-                messages=tuple(reversed(self._messages.values())),
+                messages=tuple(sorted(
+                    reversed(self._messages.values()), key=lambda card: card.received_at or 0, reverse=True,
+                )),
             )

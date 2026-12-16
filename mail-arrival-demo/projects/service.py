@@ -30,12 +30,16 @@ class ProjectService:
         return _merge_catalog(data.base, data.records)
 
     def load_for_account(self, account: str) -> tuple[Catalog, dict[str, str]]:
+        catalog, threads = self.load_for_board()
+        return catalog, {mid: code for (user, mid), code in threads.items() if user == account}
+
+    def load_for_board(self) -> tuple[Catalog, dict[tuple[str, str], str]]:
         data = self._repository.read()
         catalog = _merge_catalog(data.base, data.records)
         threads = {
-            record.source["message_id"]: record.project.code
+            (record.source["account"], record.source["message_id"]): record.project.code
             for record in data.records
-            if record.source["account"] == account and record.source["message_id"]
+            if record.source["message_id"]
         }
         return catalog, threads
 

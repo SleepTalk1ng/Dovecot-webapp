@@ -1,45 +1,85 @@
 import http.client
+from collections import defaultdict
+from collections.abc import Iterator, Sequence
 from typing import Any
 
 from doveadm import Doveadm, DoveadmError, fetch_mail_content
+from mail_arrival import MailboxReadError, MailFolder, MailScope
 from mail_content import normalize_message_id, received_datetime
-from mail_search import SearchItem, SearchMatches, SearchRequest, SearchUnavailable, normalize_keywords
+from mail_search import SearchHit, SearchItem, SearchRepository, SearchRequest, SearchUnavailable, normalize_keywords
 from settings import SEARCH_TIMEZONE
 
 
-_DOVEADM_FAILURES = (DoveadmError, OSError, http.client.HTTPException, ValueError, KeyError, TypeError, OverflowError)
+_DOVEADM_FAILURES = (
+    MailboxReadError, DoveadmError, OSError, http.client.HTTPException, ValueError, KeyError, TypeError, OverflowError,
+)
+FOLDERS_PER_QUERY = 50
 
 
-class DoveadmSearchRepository:
-    def __init__(self, client: Doveadm) -> None:
+class DoveadmSearchRepository(SearchRepository):
+    def __init__(self, client: Doveadm, scope: MailScope) -> None:
         self._client = client
+        self._scope = scope
 
-    def find_matches(self, filters: SearchRequest) -> SearchMatches | None:
+    def find_matches(self, filters: SearchRequest) -> Iterator[SearchHit]:
+        terms = normalize_keywords(filters.keywords)
+        message_id = normalize_message_id(filters.message_id or "")
+        if terms == () and not message_id and filters.uid is None:
+            return
         try:
-            mailbox_query = self._client.mailbox_query(filters.mailbox)
-            if not mailbox_query:
-                return None
-            uids = _matching_uids(self._client, mailbox_query, filters)
+            for user in self._scope.users(filters.user):
+                statuses = self._scope.folders(user, filters.mailbox)
+                names = [
+                    name for name, (generation, next_uid) in statuses.items()
+                    if next_uid > 1 and filters.uidvalidity in (None, generation)
+                ]
+                for start in range(0, len(names), FOLDERS_PER_QUERY):
+                    group = names[start:start + FOLDERS_PER_QUERY]
+                    reader = self._client.for_folder(MailFolder(user, group[0]))
+                    conditions = _folder_conditions(reader, group)
+                    if not conditions:
+                        continue
+                    rows = _matching_rows(reader, conditions, filters, message_id, terms)
+                    for (mailbox, uid), timestamp in rows.items():
+                        if mailbox in group:
+                            yield SearchHit(MailFolder(user, mailbox), statuses[mailbox][0], uid, timestamp)
         except _DOVEADM_FAILURES as error:
             raise SearchUnavailable from error
 
-        return _DoveadmMatches(self._client, filters.mailbox, mailbox_query, uids)
-
-
-class _DoveadmMatches:
-    def __init__(self, client: Doveadm, mailbox: str, mailbox_query: list[str], uids: set[int]) -> None:
-        self._client = client
-        self._mailbox = mailbox
-        self._mailbox_query = mailbox_query
-        self.uids = uids
-
-    def fetch_items(self, uids: list[int]) -> list[SearchItem]:
+    def fetch_items(self, hits: Sequence[SearchHit]) -> list[SearchItem]:
+        groups: dict[MailFolder, list[SearchHit]] = defaultdict(list)
+        for hit in hits:
+            groups[hit.folder].append(hit)
+        items: dict[SearchHit, SearchItem] = {}
         try:
-            rows = self._client.fetch_by_uids(self._mailbox_query, uids)
-            rows_by_uid = {int(row["uid"]): row for row in rows}
-            return [search_item(rows_by_uid[uid], self._mailbox) for uid in uids if uid in rows_by_uid]
+            for folder, group in groups.items():
+                reader = self._client.for_folder(folder)
+                scope = reader.mailbox_query(folder.mailbox)
+                if scope is None:
+                    continue
+                rows = reader.fetch_by_uids(scope, [hit.uid for hit in group])
+                # Между поиском и чтением папка могла быть пересоздана с теми же UID.
+                generation, _ = reader.status()
+                if generation != group[0].uidvalidity:
+                    raise SearchUnavailable
+                by_uid = {int(row["uid"]): row for row in rows}
+                for hit in group:
+                    if hit.uid in by_uid:
+                        items[hit] = search_item(by_uid[hit.uid], folder, generation)
         except _DOVEADM_FAILURES as error:
             raise SearchUnavailable from error
+        return [items[hit] for hit in hits if hit in items]
+
+
+def _folder_conditions(reader: Doveadm, names: Sequence[str]) -> list[str]:
+    conditions: list[str] = []
+    for name in names:
+        query = reader.mailbox_query(name)
+        if query:
+            if conditions:
+                conditions.append("OR")
+            conditions.extend(query)
+    return ["(", *conditions, ")"] if len(conditions) > 2 else conditions
 
 
 def _message_id_condition(message_id: str) -> list[str]:
@@ -89,7 +129,9 @@ def _build_search_query(
     return [*query, ")"]
 
 
-def _matching_uids(client: Doveadm, mailbox_query: list[str], filters: SearchRequest) -> set[int]:
+def _matching_rows(
+    client: Doveadm, mailbox_query: list[str], filters: SearchRequest, message_id: str, terms: tuple[str, ...] | None,
+) -> dict[tuple[str, int], int | None]:
     scope = [*mailbox_query]
     for header, value in (("FROM", filters.sender), ("TO", filters.recipient)):
         if term := (value or "").strip():
@@ -100,39 +142,33 @@ def _matching_uids(client: Doveadm, mailbox_query: list[str], filters: SearchReq
         else:
             scope.extend(("KEYWORD", flag))
 
-    terms = normalize_keywords(filters.keywords)
-    message_id = normalize_message_id(filters.message_id or "")
     query = _build_search_query(scope, uid=filters.uid, message_id=message_id, terms=terms)
     if query is None:
-        return set()
-    matching_uids = client.search_uids(query)
-    if not message_id or not matching_uids:
-        return matching_uids
+        return {}
+    fields = ["mailbox", "uid", "date.received.unixtime"]
+    if message_id:
+        fields.append("hdr.message-id")
+    matches: dict[tuple[str, int], int | None] = {}
+    partial: set[tuple[str, int]] = set()
+    for row in client.command("fetch", field=fields, query=query):
+        key = row["mailbox"], int(row["uid"])
+        timestamp = row.get("date.received.unixtime")
+        matches[key] = int(timestamp) if timestamp not in (None, "") else None
+        if message_id and key[1] != filters.uid:
+            stored = normalize_message_id(row.get("hdr.message-id") or "")
+            if stored != message_id:
+                partial.add(key)
 
-    # HEADER ищет по подстроке, поэтому перед разбиением на страницы сравниваем идентификаторы целиком.
-    header_matches = client.command(
-        "fetch", field=["uid", "hdr.message-id"], query=[*scope, *_message_id_condition(message_id)],
-    )
-    exact_id_uids = {
-        int(row["uid"]) for row in header_matches
-        if normalize_message_id(row.get("hdr.message-id") or "") == message_id
-    }
-    if filters.uid is None and not terms:
-        return matching_uids & exact_id_uids
-
-    partial_id_uids = (matching_uids & {int(row["uid"]) for row in header_matches}) - exact_id_uids
-    if filters.uid is not None:
-        partial_id_uids.discard(filters.uid)
-    if not partial_id_uids or not terms:
-        return matching_uids - partial_id_uids
-
-    # Письмо с частичным совпадением ID может подходить по всем ключевым словам.
-    keyword_query = [*scope, *_keyword_conditions(terms)]
-    partial_id_uids -= client.search_uids(keyword_query)
-    return matching_uids - partial_id_uids
+    # HEADER ищет подстроку. Неточное совпадение допустимо только по другой ветви OR.
+    if partial and terms:
+        rows = client.command("fetch", field=["mailbox", "uid"], query=[*scope, *_keyword_conditions(terms)])
+        partial.difference_update((row["mailbox"], int(row["uid"])) for row in rows)
+    for key in partial:
+        matches.pop(key)
+    return matches
 
 
-def search_item(row: dict[str, Any], mailbox: str) -> SearchItem:
+def search_item(row: dict[str, Any], folder: MailFolder, uidvalidity: int) -> SearchItem:
     content = fetch_mail_content(row)
     received_timestamp = row.get("date.received.unixtime")
     received_at = None
@@ -142,7 +178,7 @@ def search_item(row: dict[str, Any], mailbox: str) -> SearchItem:
     return SearchItem(
         uid=int(row["uid"]),
         message_id=content.message_id,
-        mailbox=mailbox,
+        user=folder.user, mailbox=folder.mailbox, uidvalidity=uidvalidity,
         subject=content.subject,
         sender=content.sender,
         recipient=content.recipient,
