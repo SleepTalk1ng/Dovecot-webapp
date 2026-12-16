@@ -11,16 +11,18 @@ from .errors import (
     MessageStateChanged,
     UnknownProject,
 )
-from .models import InboxSnapshot, IncomingMail, Message
-from .ports import DemoMailDelivery, MailboxReader, MatchResolver, ThreadRepository
+from .models import InboxCursor, InboxSnapshot, IncomingMail, Message
+from .ports import ArrivalNotifier, DemoMailDelivery, MailboxReader, MatchResolver, ThreadRepository
 from .service import InboxService
 from .watcher import watch_inbox
 
 __all__ = [
     "ArrivalError",
+    "ArrivalNotifier",
     "CatalogUnavailable",
     "DemoDeliveryForbidden",
     "DemoMailDelivery",
+    "InboxCursor",
     "InboxService",
     "InboxSnapshot",
     "IncomingMail",

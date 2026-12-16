@@ -1,15 +1,13 @@
 import http.client
-from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from doveadm import Doveadm, DoveadmError, fetch_mail_content
-from mail_content import normalize_message_id
+from mail_content import normalize_message_id, received_datetime
 from mail_search import SearchItem, SearchMatches, SearchRequest, SearchUnavailable, normalize_keywords
 from settings import SEARCH_TIMEZONE
 
 
 _DOVEADM_FAILURES = (DoveadmError, OSError, http.client.HTTPException, ValueError, KeyError, TypeError, OverflowError)
-_UNIX_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
 
 class DoveadmSearchRepository:
@@ -139,8 +137,7 @@ def search_item(row: dict[str, Any], mailbox: str) -> SearchItem:
     received_timestamp = row.get("date.received.unixtime")
     received_at = None
     if received_timestamp not in (None, ""):
-        received_at_utc = _UNIX_EPOCH + timedelta(seconds=int(received_timestamp))
-        received_at = received_at_utc.astimezone(SEARCH_TIMEZONE)
+        received_at = received_datetime(int(received_timestamp), SEARCH_TIMEZONE)
 
     return SearchItem(
         uid=int(row["uid"]),

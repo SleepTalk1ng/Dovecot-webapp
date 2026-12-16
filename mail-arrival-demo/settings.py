@@ -1,9 +1,11 @@
 import re
+from dataclasses import dataclass, field
 from datetime import timedelta, timezone
 from math import isfinite
 from os import environ
 from pathlib import Path
 
+import httpx
 from dotenv import dotenv_values
 
 
@@ -42,6 +44,45 @@ def environment_timeout(name: str, default: float) -> float:
     if not isfinite(timeout) or timeout <= 0:
         raise ValueError(message)
     return timeout
+
+
+@dataclass(frozen=True)
+class WebhookSettings:
+    url: str = field(repr=False)
+    secret: str = field(repr=False)
+    timeout: float
+    max_retries: int
+    state_file: Path | None
+
+
+def webhook_settings() -> WebhookSettings | None:
+    url = environment_value("CRM_WEBHOOK_URL").strip()
+    if not url:
+        return None
+    try:
+        endpoint = httpx.URL(url)
+        if endpoint.scheme not in {"http", "https"} or not endpoint.host:
+            raise ValueError
+        if endpoint.port is not None and not 1 <= endpoint.port <= 65535:
+            raise ValueError
+    except (httpx.InvalidURL, ValueError):
+        raise ValueError("CRM_WEBHOOK_URL: ожидается HTTP- или HTTPS-адрес CRM.") from None
+
+    secret = environment_value("CRM_WEBHOOK_SECRET")
+    if any(char in secret for char in "\r\n\x00") or secret != secret.strip():
+        raise ValueError("CRM_WEBHOOK_SECRET: недопустимое значение HTTP-заголовка.")
+    try:
+        max_retries = int(environment_value("CRM_WEBHOOK_MAX_RETRIES", "3"))
+        if max_retries < 0:
+            raise ValueError
+    except ValueError:
+        raise ValueError("CRM_WEBHOOK_MAX_RETRIES: ожидается целое число не меньше 0.") from None
+
+    state_file = environment_value("CRM_WEBHOOK_STATE_FILE").strip()
+    return WebhookSettings(
+        url=url, secret=secret, timeout=environment_timeout("CRM_WEBHOOK_TIMEOUT", 5.0),
+        max_retries=max_retries, state_file=Path(state_file) if state_file else None,
+    )
 
 
 def search_timezone() -> timezone:

@@ -33,6 +33,13 @@ class IncomingMail:
     message: Message
     matching: MailForMatching
     raw_mime: str
+    html_text: str = ""
+
+
+@dataclass(frozen=True)
+class InboxCursor:
+    uidvalidity: int
+    last_uid: int
 
 
 @dataclass(frozen=True)

@@ -1,8 +1,9 @@
 import asyncio
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 
+import httpx
 from fastapi import FastAPI
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
@@ -15,7 +16,8 @@ from mail_search import SearchService
 from project_store import SessionProjectRepository
 from projects import ProjectService
 from search_api import router as search_router
-from settings import environment_value
+from settings import environment_value, webhook_settings
+from webhook_notifier import WebhookNotifier, load_cursor
 
 
 CATALOG_PATH = Path(__file__).with_name("demo_catalog.json")
@@ -24,29 +26,40 @@ CATALOG_PATH = Path(__file__).with_name("demo_catalog.json")
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     client = Doveadm()
-    ai_matcher = GigaChatMatcher.from_environment()
-    tasks: list[asyncio.Task[None]] = []
-    try:
+    async with AsyncExitStack() as resources:
+        notifier = None
+        cursor = None
+        webhook = webhook_settings()
+        if webhook is not None:
+            if webhook.state_file is not None:
+                cursor = await asyncio.to_thread(load_cursor, webhook.state_file)
+            http_client = await resources.enter_async_context(httpx.AsyncClient(timeout=webhook.timeout))
+            notifier = WebhookNotifier(http_client, webhook, client.mailbox)
+
+        ai_matcher = GigaChatMatcher.from_environment()
+        if ai_matcher is not None:
+            resources.push_async_callback(ai_matcher.aclose)
         project_service = ProjectService(SessionProjectRepository(CATALOG_PATH))
         inbox = InboxService(
             user=client.user, mailbox=client.mailbox, demo_delivery=client.demo_delivery,
             project_service=project_service, delivery=client, resolver=ai_matcher,
-            thread_repository=client,
+            thread_repository=client, notifier=notifier,
         )
         app.state.inbox = inbox
         app.state.project_service = project_service
         app.state.search_service = SearchService(DoveadmSearchRepository(client))
 
-        tasks.append(asyncio.create_task(watch_inbox(client, inbox)))
-        if ai_matcher is not None:
-            tasks.append(asyncio.create_task(inbox.process_ai()))
-        yield
-    finally:
-        for task in tasks:
-            task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
-        if ai_matcher is not None:
-            await ai_matcher.aclose()
+        async with asyncio.TaskGroup() as workers:
+            tasks = [workers.create_task(watch_inbox(client, inbox, cursor))]
+            if notifier is not None:
+                tasks.append(workers.create_task(notifier.run()))
+            if ai_matcher is not None:
+                tasks.append(workers.create_task(inbox.process_ai()))
+            try:
+                yield
+            finally:
+                for task in tasks:
+                    task.cancel()
 
 
 app = FastAPI(title="Входящие письма", lifespan=lifespan)

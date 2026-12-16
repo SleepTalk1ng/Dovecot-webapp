@@ -171,7 +171,7 @@ class Doveadm(ThreadRepository):
                     sender=content.sender or "Отправитель не указан",
                     recipient=content.recipient,
                     message_id=content.message_id,
-                    received_at=int(received_at) if received_at else None,
+                    received_at=int(received_at) if received_at not in (None, "") else None,
                     preview=str(row.get("body.preview") or "").strip(),
                     cc=content.cc,
                     in_reply_to=content.in_reply_to,
@@ -179,7 +179,7 @@ class Doveadm(ThreadRepository):
                     attachments=content.attachments,
                 )
                 raw_mime = str(row.get("text") or "")
-                messages.append(IncomingMail(card, _matching_mail(content), raw_mime))
+                messages.append(IncomingMail(card, _matching_mail(content), raw_mime, html_text=content.html_text))
         return sorted(messages, key=lambda arrival: arrival.message.uid)
 
     def find_thread_messages(self, message_ids: tuple[str, ...]) -> dict[str, ThreadMail]:

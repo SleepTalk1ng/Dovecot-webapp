@@ -12,3 +12,5 @@ README.md
 test_*.py
 created-projects.json
 .created-projects-*.tmp
+webhook-cursor.json
+.webhook-*.tmp

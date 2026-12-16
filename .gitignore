@@ -13,6 +13,7 @@ test_*.py
 *_test.py
 conftest.py
 
+/crm_mock.py
 /generate_mail.py
 /generate_mime_fixtures.py
 /архитектура.drawio

@@ -1,12 +1,14 @@
 import re
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 from email.parser import BytesParser
 from email.policy import default
 from html.parser import HTMLParser
 
 
+_UNIX_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 MESSAGE_ID = re.compile(r"<[^<>\s@]+@[^<>\s@]+>")
 _THREAD_TOKEN = re.compile(r"\\[\s\S]|[()]|" + MESSAGE_ID.pattern)
 _ENCODED_FILENAME = re.compile(r";\s*(?:filename|name)\s*=\s*((?:=\?[^?\s]+\?[bq]\?[^?\s]+\?=\s*)+)", re.I)
@@ -29,6 +31,10 @@ class MailContent:
     @property
     def in_reply_to(self) -> str | None:
         return self.reply_to_ids[0] if self.reply_to_ids else None
+
+
+def received_datetime(timestamp: int, zone: timezone) -> datetime:
+    return (_UNIX_EPOCH + timedelta(seconds=timestamp)).astimezone(zone)
 
 
 def normalize_message_id(value: str) -> str:

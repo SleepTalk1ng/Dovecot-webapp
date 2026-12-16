@@ -1,2 +1,4 @@
 /created-projects.json
 /.created-projects-*.tmp
+/webhook-cursor.json
+/.webhook-*.tmp

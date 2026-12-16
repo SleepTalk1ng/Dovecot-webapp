@@ -1,11 +1,18 @@
 from abc import ABC, abstractmethod
+from collections.abc import Sequence
 from email.message import EmailMessage
 from typing import Protocol
 
 from matching import MailForMatching, Match, ThreadMail
 from projects import Project
 
-from .models import IncomingMail
+from .models import InboxCursor, IncomingMail
+
+
+class ArrivalNotifier(ABC):
+    @abstractmethod
+    async def enqueue(self, cursor: InboxCursor, arrivals: Sequence[IncomingMail]) -> None:
+        """Принимает партию целиком. Пустая партия задаёт начальный курсор или пропуск UID."""
 
 
 class MailboxReader(Protocol):

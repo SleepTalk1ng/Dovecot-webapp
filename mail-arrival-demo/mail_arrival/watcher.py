@@ -1,13 +1,12 @@
 import asyncio
 
 from .errors import MailboxReadError
-from .models import IncomingMail
+from .models import InboxCursor, IncomingMail
 from .ports import MailboxReader
 from .service import InboxService
 
 
-async def watch_inbox(reader: MailboxReader, inbox: InboxService) -> None:
-    known_uidvalidity, last_seen_uid = None, 0
+async def watch_inbox(reader: MailboxReader, inbox: InboxService, cursor: InboxCursor | None = None) -> None:
     while True:
         delay = 1
         try:
@@ -15,19 +14,25 @@ async def watch_inbox(reader: MailboxReader, inbox: InboxService) -> None:
             if next_uid < 1 or current_uidvalidity < 1:
                 raise MailboxReadError("Dovecot вернул некорректное состояние почтового ящика.")
             arrivals: list[IncomingMail] = []
-            if current_uidvalidity != known_uidvalidity:
-                # При смене UIDVALIDITY пропускаем все письма, которые уже есть в ящике.
-                known_uidvalidity, last_seen_uid = current_uidvalidity, next_uid - 1
-            elif last_seen_uid + 1 < next_uid:
-                last_batch_uid = min(next_uid - 1, last_seen_uid + 100)
-                arrivals = await asyncio.to_thread(reader.fetch, current_uidvalidity, last_seen_uid + 1, last_batch_uid)
+            if cursor is None or current_uidvalidity != cursor.uidvalidity:
+                # При первом запуске или смене UIDVALIDITY пропускаем уже имеющиеся письма.
+                batch_end = InboxCursor(current_uidvalidity, next_uid - 1)
+            elif cursor.last_uid + 1 < next_uid:
+                batch_end = InboxCursor(current_uidvalidity, min(next_uid - 1, cursor.last_uid + 100))
+                arrivals = await asyncio.to_thread(
+                    reader.fetch, current_uidvalidity, cursor.last_uid + 1, batch_end.last_uid,
+                )
                 confirmed_uidvalidity, _ = await asyncio.to_thread(reader.status)
                 if confirmed_uidvalidity != current_uidvalidity:
                     continue
-                last_seen_uid = last_batch_uid
-            await inbox.publish("watching", messages=[arrival.message for arrival in arrivals])
-            if arrivals:
-                await inbox.match_arrivals(arrivals)
+            else:
+                batch_end = None
+
+            if batch_end is not None:
+                await inbox.process_batch(batch_end, arrivals)
+                cursor = batch_end
+            if not arrivals:
+                await inbox.publish("watching")
         except MailboxReadError as error:
             await inbox.publish("offline", error=str(error))
             delay = 3

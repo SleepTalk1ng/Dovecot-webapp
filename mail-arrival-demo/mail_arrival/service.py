@@ -16,8 +16,8 @@ from .errors import (
     MessageStateChanged,
     UnknownProject,
 )
-from .models import InboxSnapshot, IncomingMail, Message
-from .ports import DemoMailDelivery, MatchResolver, ThreadRepository
+from .models import InboxCursor, InboxSnapshot, IncomingMail, Message
+from .ports import ArrivalNotifier, DemoMailDelivery, MatchResolver, ThreadRepository
 from .threads import resolve_threads
 
 
@@ -26,6 +26,7 @@ class InboxService:
         self, *, user: str, mailbox: str, demo_delivery: bool, project_service: ProjectService,
         delivery: DemoMailDelivery, resolver: MatchResolver | None = None,
         thread_repository: ThreadRepository | None = None,
+        notifier: ArrivalNotifier | None = None,
     ) -> None:
         self._user = user
         self._mailbox = mailbox
@@ -34,6 +35,7 @@ class InboxService:
         self._delivery = delivery
         self._resolver = resolver
         self._thread_repository = thread_repository
+        self._notifier = notifier
         self._catalog, self._thread_projects = project_service.load_for_account(user)
         self._ai_queue: asyncio.Queue[IncomingMail] = asyncio.Queue()
         self._messages: dict[tuple[int, int], Message] = {}
@@ -93,6 +95,13 @@ class InboxService:
         self._messages[(message.uidvalidity, message.uid)] = pending
         self._ai_queue.put_nowait(arrival)
         return pending
+
+    async def process_batch(self, cursor: InboxCursor, arrivals: Sequence[IncomingMail]) -> None:
+        if arrivals:
+            await self.publish("watching", messages=[arrival.message for arrival in arrivals])
+            await self.match_arrivals(arrivals)
+        if self._notifier is not None:
+            await self._notifier.enqueue(cursor, arrivals)
 
     async def match_arrivals(self, arrivals: Sequence[IncomingMail]) -> None:
         resolved_arrivals = await asyncio.to_thread(resolve_threads, arrivals, self._thread_repository)
