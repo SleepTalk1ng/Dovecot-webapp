@@ -2,3 +2,5 @@
 /.created-projects-*.tmp
 /webhook-cursor.json
 /.webhook-*.tmp
+!/test_match_api.py
+!/test_ai_prompts.py

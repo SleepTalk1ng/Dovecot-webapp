@@ -1,0 +1,68 @@
+[
+  {
+    "use_ai": false,
+    "response": {
+      "matched": false,
+      "project_id": null,
+      "confidence": 0.0,
+      "method": "none",
+      "rule": "ambiguous_project",
+      "reason": "У клиента несколько проектов, а в письме нет точного указания.",
+      "mail": {
+        "user": "demo@example.test",
+        "mailbox": "INBOX",
+        "uidvalidity": 1796487321,
+        "uid": 91,
+        "message_id": "<sc-check.20261217@fixtures.example.test>",
+        "subject": "Результат утренней проверки",
+        "sender": "Мария Соколова <maria@smartchoice.example>",
+        "recipient": "Андрей Волков <demo@example.test>",
+        "received_at": "2026-12-17T11:57:17+05:00"
+      }
+    }
+  },
+  {
+    "use_ai": true,
+    "response": {
+      "matched": false,
+      "project_id": null,
+      "confidence": 0.0,
+      "method": "none",
+      "rule": "ai_no_match",
+      "reason": "Недостаточно контекста. GigaChat не подтвердил выбор цитатой из письма.",
+      "mail": {
+        "user": "demo@example.test",
+        "mailbox": "INBOX",
+        "uidvalidity": 1796487321,
+        "uid": 91,
+        "message_id": "<sc-check.20261217@fixtures.example.test>",
+        "subject": "Результат утренней проверки",
+        "sender": "Мария Соколова <maria@smartchoice.example>",
+        "recipient": "Андрей Волков <demo@example.test>",
+        "received_at": "2026-12-17T11:57:17+05:00"
+      }
+    }
+  },
+  {
+    "use_ai": true,
+    "response": {
+      "matched": true,
+      "project_id": "PRJ-00000002",
+      "confidence": 1.0,
+      "method": "ai",
+      "rule": "gigachat",
+      "reason": "GigaChat: упоминание проблемы с входом через одноразовый код из СМС на Android Цитата из текущего письма: «Подскажите, когда сможете исправить?»",
+      "mail": {
+        "user": "demo@example.test",
+        "mailbox": "INBOX",
+        "uidvalidity": 1796487321,
+        "uid": 91,
+        "message_id": "<sc-check.20261217@fixtures.example.test>",
+        "subject": "Результат утренней проверки",
+        "sender": "Мария Соколова <maria@smartchoice.example>",
+        "recipient": "Андрей Волков <demo@example.test>",
+        "received_at": "2026-12-17T11:57:17+05:00"
+      }
+    }
+  }
+]

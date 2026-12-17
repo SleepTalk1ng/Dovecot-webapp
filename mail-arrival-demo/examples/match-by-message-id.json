@@ -1,0 +1,17 @@
+{
+  "mail": {
+    "message_id": "<cabinet-3@fixtures.example.test>"
+  },
+  "candidates": [
+    {
+      "project_id": "1024",
+      "title": "Личный кабинет",
+      "reference_message_ids": ["<cabinet-1@fixtures.example.test>"]
+    },
+    {
+      "project_id": "1025",
+      "title": "Мобильное приложение"
+    }
+  ],
+  "use_ai": false
+}

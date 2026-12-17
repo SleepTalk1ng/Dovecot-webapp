@@ -1,0 +1,22 @@
+{
+  "mail": {
+    "user": "demo@example.test",
+    "mailbox": "INBOX",
+    "uidvalidity": 7,
+    "uid": 6,
+    "message_id": "<mobile-1@fixtures.example.test>"
+  },
+  "candidates": [
+    {
+      "project_id": "1024",
+      "title": "Личный кабинет",
+      "contract": "ДГ-2026-001"
+    },
+    {
+      "project_id": "1025",
+      "title": "Мобильное приложение",
+      "contract": "ДГ-2026-002"
+    }
+  ],
+  "use_ai": false
+}

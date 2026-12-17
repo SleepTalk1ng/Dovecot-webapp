@@ -56,4 +56,5 @@ class MatchResolver(Protocol):
     async def resolve(
         self, mail: MailForMatching, received_at: int | None,
         candidates: tuple[Project, ...], contexts: dict[str, str],
+        *, client_names: dict[str, str] | None = None,
     ) -> Match: ...

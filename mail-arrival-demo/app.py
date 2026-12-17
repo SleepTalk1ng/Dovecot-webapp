@@ -12,7 +12,9 @@ from arrival_api import arrival_error_response, router as arrival_router
 from doveadm import Doveadm
 from doveadm_search import DoveadmSearchRepository
 from mail_arrival import ArrivalError, InboxService, MailFolder, MailScope, watch_inbox
+from mail_match import MailLookup, MatchService
 from mail_search import SearchService
+from match_api import router as match_router
 from project_store import SessionProjectRepository
 from projects import ProjectService
 from search_api import router as search_router
@@ -53,7 +55,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         )
         app.state.inbox = inbox
         app.state.project_service = project_service
-        app.state.search_service = SearchService(DoveadmSearchRepository(client, scope))
+        search_repository = DoveadmSearchRepository(client, scope)
+        app.state.search_service = SearchService(search_repository)
+        app.state.match_service = MatchService(MailLookup(scope, search_repository), ai_matcher)
 
         async with asyncio.TaskGroup() as workers:
             tasks = [workers.create_task(watch_inbox(scope, inbox, store, notifier))]
@@ -70,6 +74,7 @@ app = FastAPI(title="Общая почта", lifespan=lifespan)
 allowed_hosts = [host.strip() for host in environment_value("APP_ALLOWED_HOSTS", "127.0.0.1,localhost").split(",")]
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed_hosts)
 app.include_router(search_router, prefix="/api/v1", tags=["Search"])
+app.include_router(match_router, prefix="/api/v1", tags=["Matching"])
 app.include_router(arrival_router)
 app.add_exception_handler(ArrivalError, arrival_error_response)
 

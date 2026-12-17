@@ -15,6 +15,7 @@ from .errors import (
 from .models import InboxCursor, InboxSnapshot, IncomingMail, MailFolder, Message
 from .ports import ArrivalNotifier, DemoMailDelivery, MailboxReader, MailDirectory, MatchResolver, ThreadRepository
 from .service import InboxService
+from .threads import resolve_threads
 from .watcher import MailWatcher, watch_inbox
 
 __all__ = [
@@ -43,5 +44,6 @@ __all__ = [
     "MessageStateChanged",
     "ThreadRepository",
     "UnknownProject",
+    "resolve_threads",
     "watch_inbox",
 ]

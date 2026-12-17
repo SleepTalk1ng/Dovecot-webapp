@@ -1,0 +1,40 @@
+{
+  "mail": {
+    "user": "demo@example.test",
+    "mailbox": "INBOX",
+    "message_id": "<sc-check.20261217@fixtures.example.test>"
+  },
+  "candidates": [
+    {
+      "project_id": "PRJ-00000001",
+      "title": "Личный кабинет",
+      "contract": "ДГ-2026-001",
+      "client_name": "Smart Choice",
+      "client_emails": [
+        "maria@smartchoice.example"
+      ],
+      "reference_message_ids": [
+        "<sc-acts-1.20261217@fixtures.example.test>",
+        "<sc-acts-2.20261217@fixtures.example.test>",
+        "<sc-acts-3.20261217@fixtures.example.test>"
+      ],
+      "context": "Бухгалтерия скачивает подписанные акты за выбранный месяц одним ZIP-архивом. В каждом имени PDF нужен номер акта. Черновики исключаются из выгрузки."
+    },
+    {
+      "project_id": "PRJ-00000002",
+      "title": "Мобильное приложение",
+      "contract": "ДГ-2026-002",
+      "client_name": "Smart Choice",
+      "client_emails": [
+        "maria@smartchoice.example"
+      ],
+      "reference_message_ids": [
+        "<sc-login-1.20261217@fixtures.example.test>",
+        "<sc-login-2.20261217@fixtures.example.test>",
+        "<sc-login-3.20261217@fixtures.example.test>"
+      ],
+      "context": "Проверка входа по одноразовому коду из СМС на Android. Через 60 секунд доступна повторная отправка. При выдаче нового кода предыдущий должен сразу стать недействительным."
+    }
+  ],
+  "use_ai": true
+}
